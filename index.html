@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratego gegen KI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Barlow:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: Feldlager am Abend – ruhig, taktisch, etwas Spielbrett-Wärme
+   IDEA: ein Holzbrett auf dem Kartentisch, Figuren als lackierte Steine
+   PICTURE: das Spielbrett selbst, groß, mit Seen und Feldern
+   COLOUR and TYPE: Olivfeld, Holzrahmen, Blau vs. Rot, Messing-Akzent; Oswald + Barlow
+   LAYOUT: Brett links, Kommandopult rechts, unter 900px gestapelt */
+:root{color-scheme:light dark;--bg:light-dark(#e9e4d6,#16191a);--panel:light-dark(#f7f3e8,#22272a);--ink:light-dark(#1f2321,#ebe7dc);--mut:light-dark(#5d625c,#9ea39b);--line:light-dark(#cfc7b2,#363d40);--brass:#c9a227;--wood:#6b4a2b;--cell:min(8.6vw,54px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1{font:700 clamp(26px,4vw,40px)/1.05 Oswald,sans-serif;margin:0;letter-spacing:.5px}
+h2{font:600 18px/1.2 Oswald,sans-serif;margin:14px 0 8px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;justify-content:space-between;padding:14px max(3vw,12px) 6px;max-width:1240px;margin:auto}
+#main{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;align-items:flex-start;padding:6px max(2vw,8px) 30px;max-width:1240px;margin:auto}
+#left{display:flex;flex-direction:column;gap:8px;align-items:center}
+#aibar{display:flex;align-items:center;gap:10px;width:100%;position:relative;min-height:56px}
+#aiav{font-size:34px;width:52px;height:52px;display:grid;place-items:center;background:#8f2525;border-radius:50%;box-shadow:inset 0 -4px 0 rgba(0,0,0,.25)}
+#ainame{font:600 18px Oswald,sans-serif}#ailvl{font-size:13px;color:var(--mut)}
+#bubble{position:absolute;left:66px;top:-6px;transform:translateY(-100%);background:var(--panel);border:1px solid var(--line);padding:7px 12px;border-radius:12px;font-size:15px;max-width:300px;opacity:0;transition:opacity .25s;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#bubble.on{opacity:1}
+#boardwrap{position:relative;padding:10px;background:linear-gradient(135deg,#7a5634,#5a3c22);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.15)}
+#board{display:grid;grid-template-columns:repeat(10,var(--cell));grid-template-rows:repeat(10,var(--cell));gap:2px;background:#3b4a2a;padding:3px;border-radius:6px;touch-action:manipulation}
+.cell{background:#6f8b47;border-radius:3px;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none}
+.cell:nth-child(odd){background:#6a8543}
+.cell.lake{background:radial-gradient(circle at 35% 30%,#7fb6dc,#2f6c9c 70%);cursor:default}
+.cell.zone{background:#86a255}
+.cell.sel{box-shadow:inset 0 0 0 3px #ffd54a}
+.cell.tgt::after{content:'';width:28%;height:28%;border-radius:50%;background:rgba(255,236,140,.85);position:absolute}
+.cell.tgtA{box-shadow:inset 0 0 0 3px #ff7a4a}
+.cell.last{box-shadow:inset 0 0 0 3px rgba(255,255,255,.6)}
+.cell.touch .pc{transform:translateY(-4px) scale(1.06);box-shadow:0 6px 10px rgba(0,0,0,.45)}
+.pc{width:90%;height:90%;border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;position:relative;box-shadow:0 2px 0 rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .15s}
+.pc.b{background:linear-gradient(#4479cf,#234d8c)}
+.pc.r{background:linear-gradient(#cf4d4d,#8a2222)}
+.pc.back::before{content:'';width:42%;height:42%;border-radius:50%;border:2px solid rgba(255,255,255,.35)}
+.pc .rk{font:700 calc(var(--cell)*.38)/1 Oswald,sans-serif}
+.pc .nm{font-size:max(9px,calc(var(--cell)*.17));opacity:.9;line-height:1.1}
+.pc i{position:absolute;font-style:normal}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;width:min(100%,420px)}
+#side{display:flex;flex-direction:column;gap:12px;width:min(100%,420px)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+button,select,input,textarea{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:light-dark(#fff,#2d3438);cursor:pointer;font-weight:600}
+button:hover{border-color:var(--brass)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+button.main{background:var(--brass);color:#1d1a10;border-color:#a8861b;font-size:18px;width:100%}
+button:disabled{opacity:.45;cursor:not-allowed}
+select,input[type=text],textarea{min-height:44px;border-radius:8px;border:1px solid var(--line);background:light-dark(#fff,#1b2023);padding:8px;flex:1}
+textarea{width:100%;min-height:64px;font-family:ui-monospace,monospace;font-size:14px}
+input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
+#pal{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+#pal button{padding:4px 2px;display:flex;flex-direction:column;align-items:center;gap:0;min-height:56px;font-size:13px;line-height:1.1}
+#pal button b{font:700 20px Oswald,sans-serif}
+#pal button.on{background:#2f5ea8;color:#fff;border-color:#2f5ea8}
+#pal button.done{opacity:.35}
+.mut{color:var(--mut);font-size:14px}
+#status{font:600 17px Oswald,sans-serif;min-height:24px;text-align:center}
+#log{max-height:220px;overflow:auto;font-size:14px;border-top:1px solid var(--line);padding-top:6px}
+#log div{padding:3px 0;border-bottom:1px dashed var(--line)}
+#rem{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;font-size:13px;text-align:center}
+#rem div{background:light-dark(#efe9da,#1b2023);border-radius:6px;padding:4px 0}
+#rem b{display:block;font:700 16px Oswald,sans-serif}
+#rem .gone{opacity:.35}
+#overlay{position:absolute;inset:10px;display:flex;align-items:center;justify-content:center;border-radius:6px;z-index:7}
+#fx{position:absolute;inset:0;z-index:6;pointer-events:none}
+#fx.on{pointer-events:auto;cursor:pointer}
+.fxp{position:absolute;display:flex;align-items:center;justify-content:center;will-change:transform,opacity}
+.fxp .pc{transition:box-shadow .25s}
+.fxp.lift .pc{box-shadow:0 16px 18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.3)}
+.pc.glow{outline:3px solid #ffd54a;outline-offset:-1px}
+.burst{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:radial-gradient(circle,#fff 0,#ffe27a 30%,rgba(255,140,40,.7) 55%,transparent 70%);pointer-events:none}
+.burst.big{width:120px;height:120px;margin:-60px 0 0 -60px;background:radial-gradient(circle,#fff 0,#ffd04a 25%,rgba(255,90,20,.8) 50%,rgba(60,30,10,.4) 65%,transparent 72%)}
+.spark{position:absolute;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#ffe27a;pointer-events:none}
+.cap{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);max-width:90%;text-align:center;background:rgba(18,20,20,.86);color:#fff;padding:6px 14px;border-radius:999px;font:600 15px Barlow,sans-serif;pointer-events:none}
+.fbox{background:var(--panel);border-radius:12px;padding:14px 18px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:92%}
+.fbox .duo{display:flex;gap:14px;align-items:center;justify-content:center;margin-bottom:8px;--cell:58px}
+.fbox .pc{width:58px;height:58px}
+.fbox .vs{font:700 22px Oswald,sans-serif;color:var(--brass)}
+#overlay{background:rgba(10,12,12,.72)}
+#overlay .fbox h2{font-size:30px;margin:4px 0 8px}
+.hidden{display:none!important}
+.lvlname{font:600 16px Oswald,sans-serif}
+.fal{width:100%;border-collapse:collapse;font-size:14px}
+.fal th{font:600 13px Barlow,sans-serif;color:var(--mut);padding:2px 4px;text-align:center}
+.fal td{padding:3px 4px;border-top:1px solid var(--line);vertical-align:middle}
+.fal td.rk{text-align:center;width:92px;white-space:nowrap}.fal td.rk b{font:700 17px Oswald,sans-serif;display:inline-block;width:26px}
+.fal td.rk span{font-size:12px;color:var(--mut)}
+.fal td.me{text-align:right}.fal td.op{text-align:left}
+.fal .cnt{font:700 15px Oswald,sans-serif;display:inline-block;width:22px;text-align:center}
+.fal .cnt.z{opacity:.3;font-weight:500}
+.pips{display:inline-flex;gap:2px;vertical-align:middle;flex-wrap:nowrap}
+.me .pips{justify-content:flex-end}
+.pip{width:8px;height:8px;border-radius:2px}
+.pip.b{background:#3d6fc4}.pip.r{background:#c24444}.pip.x{background:transparent;box-shadow:inset 0 0 0 1.5px var(--mut);opacity:.6}
+.fal tr.sum td{font:600 14px Barlow,sans-serif;border-top:2px solid var(--line)}
+.rules summary{font:600 18px Oswald,sans-serif;cursor:pointer;min-height:32px}
+.rules p{margin:8px 0;font-size:15px}.sr{list-style:none;padding:0;margin:6px 0;font-size:15px}
+.sr li{display:flex;gap:10px;align-items:flex-start;padding:5px 0;border-top:1px solid var(--line)}
+.sr .n{font:700 17px Oswald,sans-serif;min-width:28px;height:28px;display:grid;place-items:center;background:light-dark(#efe9da,#1b2023);border-radius:6px}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
+.mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
+.mpstat.warn{background:light-dark(#fbe3dc,#3a2320);color:light-dark(#8a2a17,#f2b3a5)}
+.tuttext{font-size:16px}.tuttext p{margin:6px 0}.tuttext ul{padding-left:20px;margin:6px 0}.tuttext li{margin:4px 0}
+.tt{border-collapse:collapse;width:100%;font-size:14px}.tt td{padding:3px 6px;border-bottom:1px solid var(--line)}.tt td:first-child{font:700 16px Oswald,sans-serif;width:34px;text-align:center}.tt td:last-child{color:var(--mut)}
+.tutok{margin-top:10px;padding:8px 12px;border-radius:8px;background:light-dark(#e3f1d7,#22331c)}
+.cell.hint{animation:hint 1.2s ease-in-out infinite}
+@keyframes hint{0%,100%{box-shadow:inset 0 0 0 3px rgba(255,213,74,.25)}50%{box-shadow:inset 0 0 0 4px #ffd54a}}
+
+@media(max-width:600px){:root{--cell:min(9.1vw,54px)}#boardwrap{padding:6px}#overlay{inset:6px}#bubble{left:0;max-width:92vw}}
+
+</style>
+</head>
+<body>
+<header>
+  <h1>Stratego · Feldlager</h1>
+  <div class="row" style="margin:0;gap:14px"><label class="mut">Animation <select id="animSel" style="flex:none;min-height:36px;padding:4px 8px"><option value="1.6">Langsam</option><option value="1" selected>Normal</option><option value="0.55">Schnell</option><option value="0">Aus</option></select></label><span class="mut" id="unlk"></span></div>
+</header>
+<div id="main">
+  <div id="left">
+    <div id="aibar"><div id="aiav">🪖</div><div><div id="ainame">Rekrut Rudi</div><div id="ailvl">Stufe 1</div></div><div id="bubble"></div></div>
+    <div id="boardwrap"><div id="board"></div><div id="fx"></div><div id="overlay" class="hidden"></div></div>
+    <div id="status">Stelle deine Armee auf (untere vier Reihen).</div>
+  </div>
+  <div id="side">
+    <div class="tabs" id="tabs"><button data-k="ai" class="on">Gegen KI</button><button data-k="mp">Mehrspieler</button><button data-k="tut">Tutorial</button></div>
+    <div class="panel" id="setupPanel">
+      <div id="aiSec">
+        <h2>Gegner wählen</h2>
+        <div class="row"><input type="range" id="lvl" min="1" max="100" value="1"><b id="lvlnum" style="font:700 22px Oswald;width:44px;text-align:right">1</b></div>
+        <div class="lvlname" id="lvlname"></div><div class="mut" id="lvldesc"></div>
+        <label class="row mut"><input type="checkbox" id="freeLvl"> Alle 100 Stufen frei wählbar (sonst nach Siegen freigeschaltet)</label>
+      </div>
+      <div id="mpSec" class="hidden">
+        <h2>Mehrspieler-Raum</h2>
+        <div class="row"><input type="text" id="mpName" placeholder="Dein Name" maxlength="16"></div>
+        <div class="row"><input type="text" id="mpCode" placeholder="Raumcode, z. B. WOLF7" maxlength="12" autocapitalize="characters"><button id="bJoin">Beitreten</button></div>
+        <div class="row"><button id="bNew">Neuen Raum erstellen</button><button id="bLink" class="hidden">Einladungslink kopieren</button><button id="bLeave" class="hidden">Raum verlassen</button></div>
+        <div class="mpstat" id="mpStat">Nicht verbunden. Erstelle einen Raum oder gib den Code deines Mitspielers ein.</div>
+      </div>
+      <h2>Aufstellung</h2>
+      <div class="mut">Figur wählen, dann Feld antippen. Gesetzte Figur antippen und anderes Feld wählen = tauschen/verschieben.</div>
+      <div id="pal" style="margin-top:8px"></div>
+      <div class="row"><button id="bRand">Zufällig</button><button id="bClear">Leeren</button><button id="bRemove">Auswahl entfernen</button><button id="bMirror">Spiegeln</button></div>
+      <h2>Standard-Presets</h2>
+      <div class="row"><select id="presetSel"></select><button id="bPreset">Laden</button></div>
+      <h2>Eigene Aufstellungen</h2>
+      <div class="row"><input type="text" id="saveName" placeholder="Name, z. B. Meine Festung" maxlength="40"><button id="bSave">Speichern</button></div>
+      <div class="row"><select id="savedSel"></select><button id="bLoad">Laden</button><button id="bDel">Löschen</button></div>
+      <div class="mut" id="saveMsg"></div>
+      <details><summary class="mut" style="cursor:pointer;margin:6px 0">Als Code teilen / importieren</summary>
+        <textarea id="codeBox" placeholder="40 Zeichen: X=10, 9…2, S=Spion, B=Bombe, F=Fahne – vordere Reihe zuerst"></textarea>
+        <div class="row"><button id="bExport">Code anzeigen</button><button id="bCopy">Kopieren</button><button id="bImport">Code laden</button></div>
+      </details>
+      <div style="margin-top:12px"><button class="main" id="bStart">Spiel starten</button></div>
+    </div>
+    <div class="panel hidden" id="tutPanel">
+      <div class="mut" id="tutProg"></div>
+      <h2 id="tutTitle" style="font-size:22px"></h2>
+      <div id="tutText" class="tuttext"></div>
+      <div class="row"><button id="tBack">Zurück</button><button id="tNext" class="main" style="width:auto;flex:1">Weiter</button></div>
+      <div class="row"><button id="tRetry">Schritt wiederholen</button><button id="tExit">Tutorial beenden</button></div>
+    </div>
+    <div class="panel hidden" id="gamePanel">
+      <div class="row" style="justify-content:space-between"><b class="lvlname" id="gLvl"></b><button id="bGiveUp">Aufgeben</button></div>
+      <div class="mpstat hidden" id="gNet"></div>
+      <h2>Gefallene Einheiten</h2>
+      <table class="fal" id="fallen"></table>
+      <h2>Verlauf</h2>
+      <div id="log"></div>
+    </div>
+    <details class="panel rules" id="rules"><summary>Kurzregeln &amp; Sonderregeln</summary>
+      <p><b>Ziel:</b> Erobere die gegnerische Fahne – oder sorge dafür, dass der Gegner keine Figur mehr ziehen kann.</p>
+      <p><b>Grundregeln:</b> Pro Zug eine Figur ein Feld waagrecht oder senkrecht, nie schräg, nie in die Seen. Ziehst du auf eine gegnerische Figur, kämpfen beide: Der <b>höhere Rang gewinnt</b>, bei Gleichstand fallen beide.</p>
+      <ul class="sr">
+        <li><b class="n">2</b><span><b>Aufklärer:</b> zieht beliebig weit geradeaus und darf im selben Zug angreifen.</span></li>
+        <li><b class="n">3</b><span><b>Mineur:</b> als einzige Figur entschärft er Bomben.</span></li>
+        <li><b class="n">1</b><span><b>Spion:</b> schlägt den Feldmarschall (10) – aber nur, wenn er selbst angreift. Wird er angegriffen, verliert er immer.</span></li>
+        <li><b class="n">💣</b><span><b>Bombe:</b> zerstört jeden Angreifer außer dem Mineur und bleibt danach stehen. Kann nicht ziehen.</span></li>
+        <li><b class="n">⚑</b><span><b>Fahne:</b> kann nicht ziehen. Wer sie angreift, gewinnt sofort.</span></li>
+        <li><b class="n">↔</b><span><b>Hin und her:</b> höchstens dreimal hintereinander zwischen denselben zwei Feldern.</span></li>
+        <li><b class="n">=</b><span><b>Remis:</b> 300 Züge ohne Schlag.</span></li>
+      </ul>
+    </details>
+  </div>
+</div>
+<script>
+/* Trystero (MIT) – serverlose WebRTC-Räume über Nostr-Relays */
+(()=>{var fo=Object.defineProperty;var uo=(e,n,t)=>n in e?fo(e,n,{enumerable:!0,configurable:!0,writable:!0,value:t}):e[n]=t;var ae=(e,n,t)=>uo(e,typeof n!="symbol"?n+"":n,t);var _n=Object.freeze,He=0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn,Ye=0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n,Ot=0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,Lt=0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,mo=_n({p:He,n:Ye,h:1n,a:0n,b:7n,Gx:Ot,Gy:Lt}),be=32,Tt=e=>e instanceof Uint8Array||ArrayBuffer.isView(e)&&e.constructor.name==="Uint8Array"&&e.BYTES_PER_ELEMENT===1,ge=(e,n,t="")=>{if(Tt(e)&&(n===void 0||e.length===n))return e;let o=Tt(e),i=n!==void 0?` of length ${n}`:"",s=o?`length=${e.length}`:`type=${typeof e}`,r=(t?`"${t}" `:"")+"expected Uint8Array"+i+", got "+s;throw o?new RangeError(r):new TypeError(r)},yo=e=>Uint8Array.from(e),go=(e,n,t)=>yo(ge(e,t,n)),xt=(e,n)=>e.toString(16).padStart(n,"0"),Ut=e=>{let n="";for(let t of ge(e))n+=xt(t,2);return n},Ht=e=>{let n="hex invalid";if(typeof e!="string")throw new TypeError(n);if(e.length%2||!/^[\da-f]*$/i.test(e))throw new RangeError(n);let t=new Uint8Array(e.length/2);for(let o=0,i=0;o<t.length;o++,i+=2){let s=e.charCodeAt(i),r=e.charCodeAt(i+1);t[o]=((s&15)+(s>>6)*9)*16+(r&15)+(r>>6)*9}return t},At=()=>{let e=globalThis?.crypto?.subtle;if(e)return e;throw new Error("crypto.subtle must be defined, consider polyfill")},Ve=(...e)=>{let n=0;for(let i of e)n+=ge(i).length;let t=new Uint8Array(n),o=0;for(let i of e)t.set(i,o),o+=i.length;return t},zn=(e=be)=>{let n=globalThis?.crypto;if(typeof n?.getRandomValues!="function")throw new Error("crypto.getRandomValues must be defined, consider polyfill");return n.getRandomValues(new Uint8Array(e))},po=BigInt,Qe=(e,n,t,o="bad number: out of range")=>{if(typeof e!="bigint")throw new TypeError(o);if(n<=e&&e<t)return e;throw new RangeError(o)},O=(e,n=He)=>(e%=n)>=0n?e:n+e,pn=e=>O(e,Ye),ho=(e,n)=>{if(e===0n)throw new Error("invert: expected non-zero number");if(n<=1n)throw new Error("invert: expected modulus > 1, got "+n);let t=O(e,n),o=n,i=0n,s=1n;for(;t!==0n;){let f=o/t,c=o-t*f,d=i-s*f;o=t,t=c,i=s,s=d}if(o!==1n)throw new Error("invert: does not exist");return O(i,n)},It=e=>{let n=bo[e];if(typeof n!="function")throw new Error("hashes."+e+" not set");return n},Rt=(e,n,t)=>ge(It(e)(n,t),be,"digest"),Et=async(e,n,t)=>ge(await It(e)(n,t),be,"digest");var Hn=e=>{if(e instanceof Ie)return e;throw new TypeError("Point expected")},In="bad point: not on curve",qt=e=>O(O(e*e)*e+7n),Mt=e=>Qe(e,0n,He),Ze=e=>Qe(e,1n,He),Nt=e=>Qe(e,1n,Ye),hn=e=>!(e&1n),wo=e=>Uint8Array.of(hn(e)?2:3),_t=e=>{let n=qt(Ze(e)),t=1n;for(let o=n,i=(He+1n)/4n;i>0n;i>>=1n)i&1n&&(t=t*o%He),o=o*o%He;if(O(t*t)!==n)throw new Error("sqrt invalid");return new Ie(e,hn(t)?t:O(-t),1n)},De=class De{constructor(n,t,o){ae(this,"X");ae(this,"Y");ae(this,"Z");this.X=Mt(n),this.Y=Ze(t),this.Z=Mt(o),_n(this)}static CURVE(){return mo}static fromAffine(n){let{x:t,y:o}=n;return t===0n&&o===0n?Xe:new De(t,o,1n)}static fromBytes(n){ge(n);let t=n.length,o=n[0],i=gn(n,1,33);try{if(t===33&&(o===2||o===3)){let s=_t(i);return o===3?s.negate():s}if(t===65&&o===4)return new De(i,gn(n,33,65),1n).assertValidity()}catch{throw new Error(In)}throw new Error(In)}static fromHex(n){return De.fromBytes(Ht(n))}get x(){return this.toAffine().x}get y(){return this.toAffine().y}equals(n){let{X:t,Y:o,Z:i}=this,{X:s,Y:r,Z:f}=Hn(n);return O(t*f)===O(s*i)&&O(o*f)===O(r*i)}is0(){return this.Z===0n}negate(){return new De(this.X,O(-this.Y),this.Z)}double(){return this.add(this)}add(n){let{X:t,Y:o,Z:i}=this,{X:s,Y:r,Z:f}=Hn(n),c=0n,d=7n,v=0n,y=0n,h=0n,R=O(d*3n),P=O(t*s),S=O(o*r),u=O(i*f),m=O(t+o),l=O(s+r);m=O(m*l),l=O(P+S),m=O(m-l),l=O(t+i);let w=O(s+f);return l=O(l*w),w=O(P+u),l=O(l-w),w=O(o+i),v=O(r+f),w=O(w*v),v=O(S+u),w=O(w-v),h=O(c*l),v=O(R*u),h=O(v+h),v=O(S-h),h=O(S+h),y=O(v*h),S=O(P+P),S=O(S+P),u=O(c*u),l=O(R*l),S=O(S+u),u=O(P-u),u=O(c*u),l=O(l+u),P=O(S*l),y=O(y+P),P=O(w*l),v=O(m*v),v=O(v-P),P=O(m*S),h=O(w*h),h=O(h+P),new De(v,y,h)}subtract(n){return this.add(Hn(n).negate())}multiply(n,t=!0){if(!t&&n===0n)return Xe;if(Nt(n),n===1n)return this;if(this.equals(Fe))return Do(n).p;let o=Xe,i=Fe,s=this;for(let r=0;t?r<256:n>0n;r++)n&1n?o=o.add(s):t&&(i=i.add(s)),s=s.double(),n>>=1n;return o}multiplyUnsafe(n){return this.multiply(n,!1)}toAffine(){let{X:n,Y:t,Z:o}=this;if(o===0n)return{x:0n,y:0n};if(o===1n)return{x:n,y:t};let i=ho(o,He);if(O(o*i)!==1n)throw new Error("inverse invalid");return{x:O(n*i),y:O(t*i)}}assertValidity(){let{x:n,y:t}=this.toAffine();if(Ze(n),Ze(t),O(t*t)!==qt(n))throw new Error(In);return this}toBytes(n=!0){let{x:t,y:o}=this.assertValidity().toAffine(),i=Be(t);return n?Ve(wo(o),i):Ve(Uint8Array.of(4),i,Be(o))}toHex(n){return Ut(this.toBytes(n))}};ae(De,"BASE"),ae(De,"ZERO");var Ie=De,Fe=new Ie(Ot,Lt,1n),Xe=new Ie(0n,1n,0n);Ie.BASE=Fe;Ie.ZERO=Xe;var vo=(e,n,t)=>Fe.multiply(n,!1).add(e.multiply(t,!1)).assertValidity(),We=e=>po("0x"+(Ut(e)||"0")),gn=(e,n,t)=>We(e.subarray(n,t)),Be=e=>Ht(xt(Qe(e,0n,2n**256n),be*2)),ko=e=>{let n=We(ge(e,be,"secret key"));return Qe(n,1n,Ye,"invalid secret key: outside of range")};var Dt="SHA-256",bo={hmacSha256Async:async(e,n)=>{let t=At(),o=await t.importKey("raw",e,{name:"HMAC",hash:Dt},!1,["sign"]);return new Uint8Array(await t.sign("HMAC",o,n))},hmacSha256:void 0,sha256Async:async e=>new Uint8Array(await At().digest(Dt,e)),sha256:void 0};var Po=e=>{if(e=e===void 0?zn(48):e,ge(e),e.length<48||e.length>1024)throw new RangeError("expected 48-1024b");let n=O(We(e),Ye-1n);return Be(n+1n)},So=e=>n=>{let t=Po(n);return{secretKey:t,publicKey:e(t)}};var zt=e=>Uint8Array.from("BIP0340/"+e,n=>n.charCodeAt(0)),qn=(e,...n)=>{let t=Rt("sha256",zt(e));return Rt("sha256",Ve(t,t,...n))},Nn=(e,...n)=>Et("sha256Async",zt(e)).then(t=>Et("sha256Async",Ve(t,t,...n))),jn=e=>{let n=ko(e),t=Fe.multiply(n),{x:o,y:i}=t.assertValidity().toAffine(),s=hn(i)?n:pn(-n),r=Be(o);return{d:s,px:r}},$n=e=>pn(We(e)),jt=(...e)=>$n(qn("challenge",...e)),$t=async(...e)=>$n(await Nn("challenge",...e)),Ft=e=>jn(e).px,To=So(Ft),Wt=(e,n,t)=>{let o=go(e,"message"),{px:i,d:s}=jn(n);return{m:o,px:i,d:s,a:ge(t,be)}},Kt=e=>{let n=$n(e);if(n===0n)throw new Error("sign failed: k is zero");let{px:t,d:o}=jn(Be(n));return{rx:t,k:o}},Jt=(e,n,t,o)=>Ve(n,Be(pn(e+t*o))),Vt="invalid signature produced",Ao=(e,n,t=zn(be))=>{let{m:o,px:i,d:s,a:r}=Wt(e,n,t),f=Be(s^We(qn("aux",r))),{rx:c,k:d}=Kt(qn("nonce",f,i,o)),v=Jt(d,c,jt(c,i,o),s);if(!Zt(v,o,i))throw new Error(Vt);return v},Ro=async(e,n,t=zn(be))=>{let{m:o,px:i,d:s,a:r}=Wt(e,n,t),f=Be(s^We(await Nn("aux",r))),{rx:c,k:d}=Kt(await Nn("nonce",f,i,o)),v=Jt(d,c,await $t(c,i,o),s);if(!await Xt(v,o,i))throw new Error(Vt);return v},Eo=(e,n)=>e instanceof Promise?e.then(n):n(e),Gt=(e,n,t,o)=>{let i=ge(e,64,"signature"),s=ge(n,void 0,"message"),r=ge(t,be,"publicKey"),f,c,d,v;try{let y=We(r);f=_t(y),c=Ze(gn(i,0,be)),d=Nt(gn(i,be,64)),v=Ve(Be(c),r,s)}catch{return!1}return Eo(o(v),y=>{try{let{x:h,y:R}=vo(f,d,pn(-y)).toAffine();return!(!hn(R)||h!==c)}catch{return!1}})},Zt=(e,n,t)=>Gt(e,n,t,jt),Xt=async(e,n,t)=>Gt(e,n,t,$t),Fn=_n({keygen:To,getPublicKey:Ft,sign:Ao,verify:Zt,signAsync:Ro,verifyAsync:Xt}),Mo=()=>{let e=[],n=Fe,t=n;for(let o=0;o<33;o++){t=n,e.push(t);for(let i=1;i<128;i++)t=t.add(n),e.push(t);n=t.double()}return e},Bt,Ct=(e,n)=>{let t=n.negate();return e?t:n},Do=e=>{let n=Bt||(Bt=Mo()),t=Xe,o=Fe;for(let i=0;i<33;i++){let s=Number(e&255n);e>>=8n,s>128&&(s-=256,e+=1n);let r=i*128,f=r+Math.abs(s)-1,c=i%2!==0,d=s<0;s===0?o=o.add(Ct(c,n[r])):t=t.add(Ct(d,n[f]))}if(e!==0n)throw new Error("invalid wnaf");return{p:t,f:o}};var{floor:Wn,min:Bo,sin:Co}=Math,Z="Trystero",tn=(e,n)=>Array(e).fill(void 0).map(n),Oo="0123456789AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXxYyZz",de=e=>tn(e,()=>Oo[Wn(Math.random()*62)]??"").join(""),te=de(20),le=Promise.all.bind(Promise),Jn=typeof window<"u",{entries:Se,fromEntries:Vn,keys:ce,values:pe}=Object,X=()=>{},wn="candidate",H=e=>(e!==null&&clearTimeout(e),null),x=e=>new Error(`${Z}: ${e}`),Ce=(e,n)=>e instanceof Error&&e.message?e.message:typeof e=="string"&&e?e:re(e??n),he=(e,n)=>e instanceof Error?e:x(Ce(e,n)),Lo=new TextEncoder,xo=new TextDecoder,ue=e=>Lo.encode(e),we=e=>xo.decode(e),Oe=e=>e.reduce((n,t)=>n+t.toString(16).padStart(2,"0"),""),qe=(...e)=>e.join("@"),Uo=(e,n)=>{let t=[...e],o=()=>{let s=Co(n++)*1e4;return s-Wn(s)},i=t.length;for(;i;){let s=Wn(o()*i--),r=t[i];t[i]=t[s],t[s]=r}return t},Gn=(e,n,t,o=!1)=>e.relayConfig?.urls||(o?Uo(n,vn(e.appId)):n).slice(0,e.relayConfig?.redundancy??t),re=JSON.stringify,Te=e=>{try{return JSON.parse(e)}catch{throw x(`failed to parse JSON: ${e}`)}},vn=(e,n=Number.MAX_SAFE_INTEGER)=>e.split("").reduce((t,o)=>t+o.charCodeAt(0),0)%n,Yt=3333,Ho=6e4,en={},nn=null,Kn=null,Zn=()=>{nn||(nn=new Promise(e=>{Kn=e}).finally(()=>{Kn=null,nn=null}))},Xn=()=>{Kn?.()},Yn=(e,n,t)=>{let o={},i=!1,s=!1,r,f=X;o.isClosed=!1,o.ready=new Promise(d=>f=d);let c=()=>{if(o.isClosed)return;r=void 0,s=!1;let d=new WebSocket(e);d.onclose=()=>{if(o.isClosed||s)return;if(s=!0,nn){nn.then(c);return}let v=en[e]??(en[e]=Yt);r=setTimeout(c,Math.random()*v),en[e]=Bo(v*2,Ho)},d.onmessage=v=>n(String(v.data)),o.socket=d,o.url=d.url,d.onopen=()=>{let v=i;i=!0,f(o),en[e]=Yt,v&&t?.()},o.send=v=>{d.readyState===1&&d.send(v)}};return o.close=()=>{o.isClosed=!0,r!==void 0&&(clearTimeout(r),r=void 0),o.socket.close()},c(),o};var Qn=e=>{let n={},t=new WeakMap,o=r=>{let f=t.get(r);if(!f)throw x("relay bookkeeping missing registration for relay client");return f},i=()=>{let r={},f=c=>r[c]??(r[c]={});return{forKey:f,forRelay:c=>f(o(c))}},s=(r,f)=>(n[r]=f,t.set(f,r),f);return{register:(r,f)=>{let c=n[r];return c||s(r,f())},keyOf:o,scoped:i,getSockets:()=>Vn(Se(n).flatMap(([r,f])=>{let c=e(f);return c?[[r,c]]:[]}))}},Qt=()=>{if(Jn){let e=new AbortController;return addEventListener("online",Xn,{signal:e.signal}),addEventListener("offline",Zn,{signal:e.signal}),()=>e.abort()}return X};var nt="AES-GCM",et={},Io=e=>btoa(String.fromCharCode.apply(null,Array.from(new Uint8Array(e)))),qo=e=>{let n=atob(e);return new Uint8Array(n.length).map((t,o)=>n.charCodeAt(o)).buffer},Ke=async(e,n)=>new Uint8Array(await crypto.subtle.digest(e,ue(n))),Le=async e=>et[e]??(et[e]=Array.from(await Ke("SHA-1",e)).map(n=>n.toString(36)).join("")),er=async(e,n,t)=>crypto.subtle.importKey("raw",await crypto.subtle.digest({name:"SHA-256"},ue(`${e}:${n}:${t}`)),{name:nt},!1,["encrypt","decrypt"]),nr=async(e,n)=>Oe(await Ke("SHA-256",`${Z}:${e}:${n}`)),tr="$",rr=",",or=async(e,n)=>{let t=crypto.getRandomValues(new Uint8Array(16));return t.join(rr)+tr+Io(await crypto.subtle.encrypt({name:nt,iv:t},await e,ue(n)))},sr=async(e,n)=>{let[t,o]=n.split(tr);return we(await crypto.subtle.decrypt({name:nt,iv:new Uint8Array(t?.split(rr).map(Number)??[])},await e,qo(o??"")))};var No=18e4,ir=class{constructor(e){ae(this,"makeOffer");ae(this,"leased",new Map);ae(this,"destroyed",!1);this.makeOffer=e}claimLeased(e){let n=this.leased.get(e);n&&(H(n),this.leased.delete(e))}reclaimLeased(e){this.leased.has(e)&&(this.claimLeased(e),e.destroy())}checkout(e,n,t){let o=async(i=!1)=>{if(this.destroyed)throw x("room left while preparing offer");let s=this.makeOffer();try{let r=await t(s);if(this.destroyed)throw x("room left while preparing offer");return n?(this.leased.set(s,setTimeout(()=>{this.leased.delete(s),s.destroy()},No)),{peer:s,offer:r,claim:()=>this.claimLeased(s),reclaim:()=>this.reclaimLeased(s)}):{peer:s,offer:r}}catch(r){if(s.destroy(),!i&&!this.destroyed)return o(!0);throw r}};return le(tn(e,()=>o()))}getOffers(e,n){return this.checkout(e,!0,n)}destroy(){this.destroyed=!0,this.leased.forEach((e,n)=>{H(e),n.destroy()}),this.leased.clear()}};var tt=x("incorrect password for overlapping room"),ar=(e,n,t)=>{let o=r=>Ke("SHA-256",`${r}:${e}:${n}:${t}`).then(Oe),i=async(r,f,c)=>{if(!e)return;if(c){let v=de(36);await r({__trystero_pw:"challenge",c:v});let{data:y}=await f();if(!y||typeof y!="object"||y.__trystero_pw!=="response"||typeof y.h!="string")throw tt;let h=await o(v);if(y.h!==h)throw tt;return}let{data:d}=await f();if(!d||typeof d!="object"||d.__trystero_pw!=="challenge"||typeof d.c!="string")throw tt;await r({__trystero_pw:"response",h:await o(d.c)})};return{run:i,compose:r=>e||r?async(f,c,d,v)=>{await i(c,d,v),await r?.(f,c,d,v)}:void 0}},_o=e=>{let n=Ce(e,"unknown error");return n.startsWith("handshake ")?n:`handshake failed: ${n}`},cr=({onPeerHandshake:e,onHandshakeError:n,handshakeTimeoutMs:t,sendHandshakeData:o,sendHandshakeReady:i,onActivate:s,onFailure:r})=>{let f={},c=(y,h)=>{let R=f[y];!R||h&&R.peer!==h||R.isActive||!R.didLocalHandshakePass||!R.didReceiveRemoteReady||(R.isActive=!0,R.handshakeTimer=H(R.handshakeTimer),s(y,R.peer))},d=(y,h,R)=>{let P=f[y];if(!P||P.peer!==h)return;let S=_o(R);n?.(y,S),r(y,h,x(S))},v=(y,h)=>{let R=f[y];!R||R.peer!==h||R.isActive||(R.didLocalHandshakePass=!0,i("",y).catch(P=>d(y,h,x(`failed sending handshake readiness: ${Ce(P,"unknown send failure")}`))),c(y,h))};return{addPeer:(y,h)=>{f[y]={peer:h,isActive:!1,didLocalHandshakePass:!1,didReceiveRemoteReady:!1,handshakeTimer:null,pendingHandshakePayloads:[],handshakeWaiters:[]}},clearPeer:(y,h)=>{let R=f[y];R&&(R.handshakeTimer=H(R.handshakeTimer),R.pendingHandshakePayloads.length=0,R.handshakeWaiters.splice(0).forEach(P=>P.reject(h)),delete f[y])},canReceiveFromPeer:(y,h)=>{let R=f[y];return!!(R&&(R.isActive||h))},start:(y,h)=>{let R=f[y];if(!R||R.peer!==h)return;R.handshakeTimer=setTimeout(()=>d(y,h,x(`handshake timed out after ${t}ms`)),t);let P=async(m,l)=>{await o(m,y,l)},S=()=>new Promise((m,l)=>{let w=f[y];if(!w||w.peer!==h){l(x("peer disconnected during handshake"));return}let D=w.pendingHandshakePayloads.shift();if(D){m(D);return}w.handshakeWaiters.push({resolve:m,reject:E=>l(E)})}),u=te<y;Promise.resolve(e?.(y,P,S,u)).then(()=>v(y,h)).catch(m=>d(y,h,he(m,"handshake failed")))},receiveHandshakeData:(y,h,R)=>{let P=f[h];if(!P||P.isActive)return;let S=R===void 0?{data:y}:{data:y,metadata:R},u=P.handshakeWaiters.shift();if(u){u.resolve(S);return}if(P.pendingHandshakePayloads.length>=16){d(h,P.peer,x("too many pending handshake messages"));return}P.pendingHandshakePayloads.push(S)},receiveHandshakeReady:y=>{let h=f[y];!h||h.isActive||(h.didReceiveRemoteReady=!0,c(y))}}};var zo=15e3,jo=150,$o=5e3,lr="icecandidate",fr="icegatheringstatechange",Fo="iceconnectionstatechange",rn="offer",Wo="answer",Ko=/out of range/i,Jo=128,Vo=8192,dr=e=>e.replace(/ (\S+\.local) (\d+) typ host/g," 127.0.0.1 $2 typ host"),rt=(e,{trickleIce:n,rtcConfig:t,rtcPolyfill:o,turnConfig:i,_test_only_mdnsHostFallbackToLoopback:s})=>{let r=new(o??RTCPeerConnection)({iceServers:ur.concat(i??[]),...t}),f={},c=new Set,d=[],v=[],y=null,h=n!==!1,R=[],P=[],S,u=!1,m=!1,l=null,w=null,D=!1,E=b=>{S&&(S(b),S=void 0)},U=()=>w=H(w),$=()=>{D||(D=!0,c.forEach(b=>b()),y=H(y),v.length=0,U(),f.close?.())},N=b=>{b.type===rn&&(E(b),!f.signal&&!r.remoteDescription)||(f.signal?f.signal(b):d.push(b))},K=b=>{let B=f.signal;f.signal=q=>{B?.(q),b(q)},d.length>0&&d.splice(0).forEach(q=>f.signal?.(q))},G=b=>s?dr(b):b,Y=b=>{if(!s||typeof b.candidate!="string")return b;let B=dr(b.candidate);return B===b.candidate?b:{...b,candidate:B}},oe=b=>({type:b.localDescription?.type??rn,sdp:G(b.localDescription?.sdp??"")}),a=()=>{let b=r.remoteDescription?.sdp;return b?b.match(/a=ice-ufrag:([^\s]+)/)?.[1]??null:null},k=()=>(r.remoteDescription?.sdp?.match(/^m=/gm)??[]).length,A=b=>{if(!r.remoteDescription)return!1;let B=k();if(typeof b.sdpMLineIndex=="number"&&B>0&&b.sdpMLineIndex>=B)return!1;let q=a();return!(q&&b.usernameFragment&&b.usernameFragment!==q)},T=async b=>{try{return await r.addIceCandidate(b),!0}catch(B){if(B instanceof Error&&Ko.test(B.message)&&typeof b.sdpMLineIndex=="number")return!1;throw B}},L=b=>{R.length>=Jo&&R.shift(),R.push(b)},M=async()=>{if(!r.remoteDescription||R.length===0)return;let b=a(),B=R.splice(0),q=[];for(let F of B)if(!(b&&F.usernameFragment&&F.usernameFragment!==b)){if(!A(F)){q.push(F);continue}await T(F)||q.push(F)}q.forEach(L)},p=async b=>{if(A(b)){await T(b)||L(b);return}L(b)},g=b=>{b.binaryType="arraybuffer",b.bufferedAmountLowThreshold=65535;let B=()=>{console.warn(`${Z}: invalid or excessive data before handler registration; disconnecting peer`),b.close(),r.close(),$()};b.onmessage=q=>{let F=q.data;if(!D){if(!(F instanceof ArrayBuffer)&&!ArrayBuffer.isView(F)||F.byteLength>16515){B();return}if(f.data)f.data(F);else{if(v.length>=64){B();return}y||(y=setTimeout(B,1e4)),v.push(F)}}},b.onopen=()=>f.connect?.(),b.onclose=$,b.onerror=({error:q})=>{D||q?.errorDetail==="sctp-failure"&&(q.sctpCauseCode===12||/^User-Initiated Abort\b/.test(q.message))||f.error?.(he(q,"data channel error"))}},C=t?.iceServers??ur.concat(i??[]),_=b=>C.some(({urls:B})=>(Array.isArray(B)?B:[B]).some(q=>b.test(q))),W=_(/^turns?:/i),I=!W&&_(/^stuns?:/i),se=W?/\btyp relay\b/:I?/\btyp (?:srflx|relay|prflx)\b/:/\btyp (?:host|srflx|relay|prflx)\b/,ee=async b=>(await new Promise(B=>{let q=null,F=null,ne=()=>{H(q),H(F),b.removeEventListener(fr,Ue),b.removeEventListener(lr,Me),c.delete(ne),B()},Ee=(J="")=>{let Q=`${b.localDescription?.sdp??""}
+${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="complete"||D?ne():Ee()},Me=J=>{let{candidate:Q}=J;Q?Ee(Q.candidate):ne()};c.add(ne),q=setTimeout(ne,zo),b.addEventListener(fr,Ue),b.addEventListener(lr,Me),Ue()}),oe(b)),fe=async()=>{let b=h?oe(r):await ee(r);return D||N(b),b};e?(l=r.createDataChannel("data"),g(l)):r.ondatachannel=({channel:b})=>{l=b,g(b)};let Ae=async(b=!1)=>{if(r.connectionState==="closed"||!b&&(u||r.signalingState!=="stable")){r.connectionState==="closed"&&E();return}try{return u=!0,b&&(r.remoteDescription&&r.signalingState!=="stable"&&r.signalingState!=="closed"&&r.localDescription?.type===rn&&await r.setLocalDescription({type:"rollback"}),typeof r.restartIce=="function"&&r.restartIce()),await r.setLocalDescription(b?await r.createOffer({iceRestart:!0}):void 0),await fe()}catch(B){b||E(),f.error?.(he(B,"failed to create local offer"))}finally{u=!1}};r.onnegotiationneeded=async()=>Ae(!1),r.onicecandidate=({candidate:b})=>{if(!h||!b)return;let B=Y(typeof b.toJSON=="function"?b.toJSON():{candidate:b.candidate,sdpMid:b.sdpMid,sdpMLineIndex:b.sdpMLineIndex,usernameFragment:b.usernameFragment});N({type:wn,sdp:JSON.stringify(B)})};let Re=()=>{if(r.connectionState==="failed"||r.connectionState==="closed"||r.iceConnectionState==="failed"||r.iceConnectionState==="closed"){$();return}if(r.connectionState==="connected"||r.connectionState==="connecting"||r.iceConnectionState==="connected"||r.iceConnectionState==="completed"||r.iceConnectionState==="checking"){U();return}if(r.connectionState==="disconnected"||r.iceConnectionState==="disconnected"){w||(w=setTimeout(()=>{w=null,(r.connectionState==="disconnected"||r.iceConnectionState==="disconnected")&&$()},$o));return}};r.onconnectionstatechange=Re,r.addEventListener(Fo,Re),r.ontrack=b=>{let B=b.streams[0];if(B){if(!f.track&&!f.stream){P.push({track:b.track,stream:B});return}f.track?.(b.track,B),f.stream?.(B)}};let ye=e?new Promise(b=>{S=b}):Promise.resolve();return e&&queueMicrotask(()=>{!u&&r.signalingState==="stable"&&!r.localDescription&&r.connectionState!=="closed"&&r.onnegotiationneeded?.(new Event("negotiationneeded"))}),{connection:r,get channel(){return l},get isDead(){return r.connectionState==="closed"},getOffer:async(b=!1)=>{if(e)return b?Ae(!0):S?ye:r.localDescription?.type===rn?h?oe(r):ee(r):ye},async signal(b){if(b.type==="candidate"){if(b.sdp.length>Vo)return;try{let B=JSON.parse(b.sdp);B&&typeof B=="object"&&await p(Y(B))}catch(B){f.error?.(he(B,"failed to parse remote candidate"))}return}if(!(l?.readyState==="open"&&!b.sdp?.includes("a=rtpmap")))try{let B={...b,sdp:G(b.sdp)};if(b.type===rn){let q=u||r.signalingState!=="stable"&&!m;return q&&e?void 0:(q&&r.signalingState!=="stable"?await le([r.setLocalDescription({type:"rollback"}),r.setRemoteDescription(B)]):await r.setRemoteDescription(B),await M(),await r.setLocalDescription(),await fe())}if(b.type===Wo){m=!0;try{await r.setRemoteDescription(B),await M()}finally{m=!1}}}catch(B){f.error?.(he(B,"failed to apply remote signal"))}},sendData:b=>l?.send(b),destroy:()=>{U(),E(),l?.close(),r.close(),u=!1,m=!1,$()},setHandlers:b=>{let{signal:B,...q}=b;Object.assign(f,q),f.data&&v.length>0&&(y=H(y),v.splice(0).forEach(F=>f.data?.(F))),B&&K(B),(f.track||f.stream)&&P.length>0&&P.splice(0).forEach(({track:F,stream:ne})=>{f.track?.(F,ne),f.stream?.(ne)})},addStream:b=>b.getTracks().forEach(B=>r.addTrack(B,b)),removeStream:b=>r.getSenders().filter(B=>B.track&&b.getTracks().includes(B.track)).forEach(B=>r.removeTrack(B)),addTrack:(b,B)=>r.addTrack(b,B),removeTrack:b=>{let B=r.getSenders().find(q=>q.track===b);B&&r.removeTrack(B)},replaceTrack:(b,B)=>{let q=r.getSenders().find(F=>F.track===b);if(q)return q.replaceTrack(B)}}},ur=[...tn(3,(e,n)=>`stun:stun${n||""}.l.google.com:19302`),"stun:stun.cloudflare.com:3478"].map(e=>({urls:e}));var Go=1024,Zo=64,Xo=128,Yo=8,Qo=new Uint8Array,es=(e,n)=>{let t;try{t=e()}catch{return n(!1)}return typeof t=="boolean"?n(t):Promise.resolve(t).then(o=>n(o===!0),()=>n(!1))},mr=(e,n,t)=>n===2?t?e.slice():e:n===1?Te(we(e)):we(e),gr=(e,n,t,o)=>{try{e.progress(n,t,o)}catch(i){console.error(`${Z} progress handler error:`,i)}},yr=(e,n,t,o)=>{gr(e,1,t,o);try{e.receiver?.(n,t,o)}catch(i){console.error(`${Z} action handler error:`,i)}},pr=({fail:e,accept:n,refuse:t,maxReceiveBytes:o,chunkSize:i})=>{let s=new Map,r=new Map,f=new Set,c=new Map,d=0,v=0,y=0,h=!1,R=!1,P=a=>a.phase!=="released",S=a=>Math.min(o,a?.maxPayloadBytes??o),u=(a,k,A,T)=>{A?.reject(k),s.get(a.type)?.reject?.(a.peerId,a.metadata,k),T!==void 0&&t(a.peerId,T,k)},m=a=>{for(let k of Array.from(f))k.peerId===a&&(f.delete(k),f.add(k))},l=a=>{if(!P(a))return;a.phase="released",a.removeAbortListener?.(),a.timer=H(a.timer);let k=r.get(a.peerId);if(a.kind==="inline"){let A=k.inline.get(a.key);A.splice(A.indexOf(a),1),A.length||k.inline.delete(a.key),a.data=Qo}else k.bulk.delete(a.id),f.delete(a),a.data=null,a.transfer==="receiving"&&(y-=a.size,k.active===a&&(k.active=null,m(a.peerId)),R=!0);k.count--,d--,k.count||r.delete(a.peerId),a.controller?.abort()},w=(a,k)=>{P(a)&&(l(a),u(a,k,a.scope,a.kind==="bulk"?a.id:void 0))},D=(a,k)=>{if(a.phase!=="pending")return a.phase==="ready";if(a.size>S(k))return w(a,"payload exceeds receiver size limit"),!1;let A=a.scope?a.scope.receive:k.receive;if(!A)return k.receiver?(a.phase="ready",!0):!1;if(v>=Xo||(c.get(a.peerId)??0)>=Yo)return w(a,"too many pending receive decisions"),!1;a.phase="deciding";let T=new AbortController;a.controller=T,v++,c.set(a.peerId,(c.get(a.peerId)??0)+1);let L=es(()=>A({byteLength:a.size,peerId:a.peerId,signal:T.signal,...a.metadata===void 0?{}:{metadata:a.metadata}}),M=>{v--;let p=c.get(a.peerId)-1;return p?c.set(a.peerId,p):c.delete(a.peerId),P(a)?(M?a.phase="ready":w(a,"payload rejected by receiver"),M):!1});return typeof L=="boolean"?L:(L.then(()=>K()),!1)},E=(a,k,A)=>{let T;try{T=mr(A,a.format,a.kind==="inline")}catch{l(a),e(a.peerId,"invalid action payload");return}l(a),yr(k,T,a.peerId,a.metadata)},U=a=>{let k=s.get(a.type);P(a)&&k&&D(a,k)&&k.receiver&&E(a,k,a.data)},$=a=>{let k=s.get(a.type);if(!P(a)||!k||!D(a,k)||!k.receiver)return;if(a.transfer==="receiving"){a.offset===a.size&&E(a,k,a.data);return}let A=r.get(a.peerId);!A.active&&y+a.size<=o&&(A.active=a,a.transfer="receiving",y+=a.size,a.lastSeen=Date.now(),f.delete(a),n(a.peerId,a.id))},N=(a,k)=>{let A=r.get(a)?.inline.get(k);for(;A?.[0];){let T=A[0];if(U(T),P(T))break}},K=()=>{if(h){R=!0;return}h=!0;try{do{R=!1;for(let a of f)$(a);for(let[a,k]of r){for(let A of k.bulk.values())A.offset===A.size&&$(A);for(let A of k.inline.keys())N(a,A)}}while(R)}finally{h=!1}},G=a=>{let k=r.get(a.peerId);if(d>=Go||(k?.count??0)>=Zo)return u(a,"too many pending transfers",a.scope,a.kind==="bulk"?a.id:void 0),!1;if(k||(k={bulk:new Map,inline:new Map,active:null,count:0},r.set(a.peerId,k)),k.count++,d++,a.kind==="inline"){let T=k.inline.get(a.key)??[];T.push(a),k.inline.set(a.key,T)}else k.bulk.set(a.id,a),f.add(a);let A=()=>{let T=12e4-(Date.now()-a.lastSeen);T>0?a.timer=setTimeout(A,T):(w(a,"action transfer timed out"),K())};if(a.timer=setTimeout(A,12e4),a.scope){let{signal:T}=a.scope,L=()=>{w(a,"receive cancelled"),K()};if(T.addEventListener("abort",L,{once:!0}),a.removeAbortListener=()=>T.removeEventListener("abort",L),T.aborted)return L(),!1}return!0},Y=(a,k)=>{let A=s.get(a.type),T=A?.receiveScope?.(a.peerId,a.metadata);return T===null||T?.signal.aborted?(k!==void 0&&t(a.peerId,k,"unexpected response"),null):a.size>S(A)?(u(a,"payload exceeds receiver size limit",T,k),null):{action:A,scope:T}},oe=(a,k)=>({...a,...k?{scope:k}:{},phase:"pending",controller:null,lastSeen:Date.now(),timer:null});return{register:(a,k={})=>{let A={...k,receiver:null,receive:null,reject:null,progress:X};return s.set(a,A),{onMessage:T=>{A.receiver=T,K()},onReceive:T=>{A.receive=T,K()},onReject:T=>{A.reject=T},onProgress:T=>{A.progress=T}}},receiveInline:(a,k)=>{let A=Y(a);if(!A)return;let{action:T,scope:L}=A,M=L?`${a.type}\0${L.key}`:a.type;if(T?.receiver&&!(L?L.receive:T.receive)&&!r.get(a.peerId)?.inline.has(M)){let g;try{g=mr(k,a.format,!0)}catch{e(a.peerId,"invalid action payload");return}yr(T,g,a.peerId,a.metadata);return}let p={...oe(a,L),kind:"inline",key:M,data:k};G(p)&&N(a.peerId,M)},receiveOffer:(a,k)=>{if(r.get(a.peerId)?.bulk.has(k)){e(a.peerId,"duplicate action offer");return}let A=Y(a,k);if(!A)return;let T={...oe(a,A.scope),kind:"bulk",id:k,transfer:"waiting",offset:0,data:null};G(T)&&K()},receiveChunk:(a,k,A,T)=>{let L=r.get(a),M=L?.bulk.get(k);if(!M)return;if(M.transfer!=="receiving"||A!==M.offset||!T.length||T.length!==Math.min(i,M.size-M.offset)){e(a,"invalid action chunk offset or length");return}try{M.data??(M.data=new Uint8Array(M.size))}catch{w(M,"unable to allocate receive buffer"),K();return}M.data.set(T,M.offset),M.offset+=T.length;let p=Date.now();M.lastSeen=p;for(let g of f)g.phase==="ready"&&s.get(g.type)?.receiver&&(g.lastSeen=p);M.offset===M.size?($(M),P(M)&&L?.active===M&&(L.active=null,m(a)),K()):gr(s.get(M.type),M.offset/M.size,a,M.metadata)},cancel:(a,k)=>{let A=r.get(a)?.bulk.get(k);A&&(l(A),A.scope?.reject("response cancelled by sender")),K()},clearPeer:a=>{let k=r.get(a);if(k){for(let A of k.bulk.values())l(A);for(let A of k.inline.values()){let T=[...A];for(let L of T)l(L)}}K()}}};var ct=2,bn=0,Pn=1,hr=2,ot=3,st=4,Sn=5,it=36,wr=48,Ne=6,sn=14,at=16384-sn,ns=256*1024**2,vr=1024**2,kr="bufferedamountlow",br="close",Pr="error",ts=1e4,xe=(e,n)=>{let t=x(n);return t.kind=e,t.name=e==="aborted"?"AbortError":t.name,t},Tn=e=>{if(e?.aborted)throw xe("aborted","operation aborted")},Sr=(e,n,t=Ne)=>{let o=new Uint8Array(t);return o[0]=ct,o[1]=e,new DataView(o.buffer).setUint32(2,n),o},Ge=xe,rs=(e,n,t=ts)=>e.readyState!=="open"||e.bufferedAmount<=e.bufferedAmountLowThreshold?Promise.resolve(e.readyState==="open"):new Promise(o=>{let i=!1,s=null,r=d=>{i||(i=!0,e.removeEventListener(kr,f),e.removeEventListener(br,c),e.removeEventListener(Pr,c),n?.removeEventListener("abort",c),H(s),o(d))},f=()=>r(!0),c=()=>r(!1);if(e.addEventListener(kr,f),e.addEventListener(br,c),e.addEventListener(Pr,c),n?.addEventListener("abort",c,{once:!0}),s=setTimeout(()=>r(!1),t),e.readyState!=="open"||n?.aborted){r(!1);return}e.bufferedAmount<=e.bufferedAmountLowThreshold&&r(!0)}),Ar=({getPeer:e,getPeerIds:n,canReceiveFromPeer:t,onPeerError:o,throwIfAborted:i=Tn,maxReceiveBytes:s=ns})=>{if(!Number.isSafeInteger(s)||s<=0)throw x("maxReceiveBytes must be a positive safe integer");let r=new Map,f=new Map,c=new WeakSet,d=0,v=pr({fail:(u,m)=>h(u,m),accept:(u,m)=>R(u,m,ot),refuse:(u,m,l)=>R(u,m,st,l),maxReceiveBytes:s,chunkSize:at}),y=u=>{for(let m of f.get(u)?.values()??[])m.fail(Ge("disconnected","peer disconnected"));f.delete(u),v.clearPeer(u)},h=(u,m)=>{let l=e(u,!0);l&&!c.has(l)&&(c.add(l),console.warn(`${Z}: ${m}; disconnecting peer ${u}`),o(u,x(m)))},R=(u,m,l,w="")=>{let D=e(u,!0);if(!D)return;let E=ue(w).subarray(0,200),U=Sr(l,m,Ne+E.length);U.set(E,Ne);try{if((D.channel?.bufferedAmount??0)>vr)throw x("control send buffer is full");D.sendData(U)}catch{h(u,"unable to send action control")}};return{makeInternalAction:(u,m={})=>{let l={sendToPending:!!m.sendToPending,receiveWhilePending:!!m.receiveWhilePending,...m.maxPayloadBytes===void 0?{}:{maxPayloadBytes:m.maxPayloadBytes},...m.receiveScope?{receiveScope:m.receiveScope}:{}},w=r.get(u);if(w){if(w.options.sendToPending!==l.sendToPending||w.options.receiveWhilePending!==l.receiveWhilePending||w.options.receiveScope!==l.receiveScope||w.options.maxPayloadBytes!==l.maxPayloadBytes)throw x(`action type "${u}" cannot be redefined`);return w.action}let D=ue(u);if(!u||u.includes("\0")||D.length>32)throw x("action type must contain 1\u201332 UTF-8 bytes and no null characters");let E={options:l,action:{...v.register(u,l),send:async(U,$,N,K,G)=>{if(i(G),U===void 0)throw x("action data cannot be undefined");let Y=U instanceof Blob,oe=Y||U instanceof ArrayBuffer||ArrayBuffer.isView(U),a=oe?2:typeof U=="string"?0:1,k=Y?U:U instanceof ArrayBuffer?new Uint8Array(U):ArrayBuffer.isView(U)?new Uint8Array(U.buffer,U.byteOffset,U.byteLength):ue(a===0?U:re(U)),A=k instanceof Blob?k.size:k.byteLength,T=N===void 0?new Uint8Array:ue(re(N));if(T.length>16336)throw x("action metadata is too large");let L=it+T.length+A<=16384;!L&&oe&&!(k instanceof Blob)&&(k=k.slice());let M=L?0:d++>>>0,p=L?it:wr,g=new Uint8Array(p+T.length+(L?A:0));g[0]=ct,g[1]=(L?bn:Pn)|a<<4,g.set(D,2);let C=new DataView(g.buffer);C.setUint16(34,T.length),L||(C.setUint32(36,M),C.setFloat64(40,A)),g.set(T,p),L&&g.set(k instanceof Blob?new Uint8Array(await k.arrayBuffer()):k,p+T.length);let _=$?Array.isArray($)?$:[$]:n(l.sendToPending);await le([...new Set(_)].map(async W=>{let I=e(W,l.sendToPending);if(!I){console.warn(`${Z}: no peer with id ${W} found`);return}let se=null,ee=()=>{if(se)throw se;if(i(G),e(W,l.sendToPending)!==I||I.channel?.readyState==="closed")throw Ge("disconnected","peer disconnected")},fe=async J=>{ee();let Q=I.channel;if(Q&&(Q.readyState!=="open"||Q.bufferedAmount>Q.bufferedAmountLowThreshold)){if(!await rs(Q,G))throw i(G),Ge("disconnected","data channel stopped draining");ee()}try{I.sendData(J)}catch{throw Ge("disconnected","peer disconnected")}};if(L){await fe(g),K?.(1,W,N);return}let Ae=!1,Re=!1,ye=Date.now(),b,B,q=new Promise((J,Q)=>{b=J,B=Q});q.catch(X);let F=f.get(W)??new Map;if(F.has(M))throw x("action transmission id is still in use");f.set(W,F);let ne=null,Ee={accept:()=>!ne||se?!1:(ne=H(ne),b(),!0),fail:(J,Q=!1)=>{Q&&(Re=!0),se=J,B(J)},touch:()=>{ne&&(ye=Date.now())}};F.set(M,Ee);let Ue=()=>{let J=12e4-(Date.now()-ye);J>0?ne=setTimeout(Ue,J):Ee.fail(Ge("timeout","action offer timed out"))};ne=setTimeout(Ue,12e4);let Me=()=>{try{i(G)}catch(J){Ee.fail(J)}};G?.addEventListener("abort",Me,{once:!0});try{await fe(g),Ae=!0,await q;for(let J=0;J<A;J+=at){ee();let Q=Math.min(at,A-J),Pe=Sr(hr,M,sn+Q);new DataView(Pe.buffer).setFloat64(Ne,J),Pe.set(k instanceof Blob?new Uint8Array(await k.slice(J,J+Q).arrayBuffer()):k.subarray(J,J+Q),sn),await fe(Pe);for(let z of F.values())z.touch();K?.((J+Q)/A,W,N)}ee()}catch(J){throw Ae&&!Re&&e(W,!0)===I&&(!I.channel||I.channel.readyState==="open"&&(I.channel.bufferedAmount??0)<=vr)&&R(W,M,Sn),J}finally{ne=H(ne),G?.removeEventListener("abort",Me),F.delete(M),!F.size&&f.get(W)===F&&f.delete(W)}}))}}};return r.set(u,E),E.action},handleData:(u,m)=>{if(m.byteLength<2||m.byteLength>16384){h(u,"invalid action frame");return}let l=new Uint8Array(m);if(l[0]!==ct){h(u,"incompatible action protocol version");return}let w=l[1]&15,D=l[1]>>>4,E=new DataView(l.buffer,l.byteOffset,l.byteLength);if(w>Sn||D>2||w>Pn&&D!==0){h(u,"invalid action frame");return}if(w>=hr){if(l.length<Ne||(w===ot||w===Sn)&&l.length!==Ne||w===st&&l.length>206){h(u,"invalid action control");return}let A=E.getUint32(2);if(w===ot){let T=f.get(u);if(T?.get(A)?.accept())for(let L of T.values())L.touch();return}if(w===st){f.get(u)?.get(A)?.fail(Ge("rejected",we(l.subarray(Ne))),!0);return}w===Sn?v.cancel(u,A):v.receiveChunk(u,A,l.length>=sn?E.getFloat64(Ne):NaN,l.subarray(sn));return}let U=w===bn?it:wr;if(l.length<U){h(u,"invalid action header");return}let $=we(l.subarray(2,34)).replaceAll("\0",""),N=r.get($);if(!t(u,!!N?.options.receiveWhilePending))return;let K=E.getUint16(34),G=U+K,Y=w===bn?l.length-G:E.getFloat64(40),oe=w===Pn?E.getUint32(36):0;if(!$||G>l.length||!Number.isSafeInteger(Y)||Y<0||w===Pn&&(Y===0||G!==l.length)){h(u,"invalid action proposal");return}let a;try{K&&(a=Te(we(l.subarray(U,G))))}catch{h(u,"invalid action metadata");return}let k={peerId:u,type:$,format:D,size:Y,...a===void 0?{}:{metadata:a}};w===bn?v.receiveInline(k,l.subarray(G)):v.receiveOffer(k,oe)},clearPeer:y}};var Rr=e=>e&&typeof e=="object"&&!Array.isArray(e)&&typeof e.r=="string"?e:null,An=e=>{let n=Rr(e);return n?{r:n.r,...Object.hasOwn(n,"m")?{m:n.m}:{}}:null},lt=e=>{let n=Rr(e);return n?{r:n.r,...typeof n.e=="string"?{e:n.e}:{}}:null},an=(e,n)=>n===void 0?e:{...e,metadata:n},Er=({getPeer:e,getPeerIds:n,canReceiveFromPeer:t,onPeerError:o,maxReceiveBytes:i})=>{let s=Object.create(null),r={},f=new Map,c=Ar({getPeer:e,getPeerIds:n,canReceiveFromPeer:t,onPeerError:o,...i===void 0?{}:{maxReceiveBytes:i}}),d=c.makeInternalAction,v=c.handleData,y=u=>{let m=r[u];m&&(H(m.timer),m.signal&&m.abortHandler&&m.signal.removeEventListener("abort",m.abortHandler),delete r[u],m.controller.abort())},h=(u,m)=>{Se(r).forEach(([l,w])=>{w.peerId===u&&(y(l),w.reject(m))})},R=(u,m)=>{c.clearPeer(u);let l=f.get(u);l&&(f.delete(u),l.forEach(w=>w.abort())),h(u,xe("disconnected",Ce(m,"peer disconnected")))},P=d("@_response",{receiveScope:(u,m)=>{let l=lt(m),w=l&&r[l.r];if(!l||!w||w.peerId!==u)return null;let D=l.e===void 0?w.getReceive():null;return{key:l.r,signal:w.controller.signal,receive:D?E=>D({byteLength:E.byteLength,peerId:E.peerId,kind:"response",signal:E.signal}):null,reject:E=>{r[l.r]===w&&(y(l.r),w.reject(xe("rejected",E)))}}}});return P.onProgress((u,m,l)=>{let w=lt(l),D=w&&r[w.r];D&&D.peerId===m&&w?.e===void 0&&D.getReceiveProgress()?.(u,{peerId:m})}),P.onMessage((u,m,l)=>{let w=lt(l);if(!w)return;let D=r[w.r];if(!(!D||D.peerId!==m)){if(y(w.r),w.e!==void 0){D.reject(xe("rejected",w.e));return}D.resolve(u)}}),{makeAction:(u,m)=>{if(m&&"onRequest"in m&&m.kind!=="request")throw x('request actions must use kind: "request"');let l=m?.kind??"message",w=d(u),D=s[u];if(D){if(D.kind!==l)throw x(`action type "${u}" cannot be redefined`);return D.action}let E={kind:l,action:null,onReceive:m?.onReceive??null,onReceiveProgress:m?.onReceiveProgress??null},U=(a,k)=>a?(A,T)=>a(A,an({peerId:T},k)):void 0,$=(a,k,A)=>{let T=E.kind==="request"?An(A):null;E.onReceiveProgress?.(a,an({peerId:k},T?T.m:A))},N=a=>{E.onReceive=a,w.onReceive(a?k=>{let A=l==="request"?An(k.metadata):null;return a(an({byteLength:k.byteLength,peerId:k.peerId,signal:k.signal,kind:l},A?A.m:k.metadata))}:null)};if(N(E.onReceive),w.onProgress($),l==="message"){let a=m?.onMessage??null,k=(T,L,M)=>{let p=a;Promise.resolve().then(()=>p(T,an({peerId:L},M))).catch(g=>console.error(`${Z} action handler error:`,g))},A={send:async(T,L={})=>{await w.send(T,L.target,L.metadata,U(L.onProgress,L.metadata),L.signal)},get onMessage(){return a},set onMessage(T){a=T,w.onMessage(T?k:null)},get onReceive(){return E.onReceive},set onReceive(T){N(T)},get onReceiveProgress(){return E.onReceiveProgress},set onReceiveProgress(T){E.onReceiveProgress=T}};return E.action=A,s[u]=E,w.onMessage(a?k:null),A}w.onReject((a,k,A)=>{let T=An(k);T&&P.send(null,a,{r:T.r,e:A}).catch(X)});let K=m?.onRequest??null,G=(a,k,A)=>{let T=An(A);if(!T)return;let L=K,M=new AbortController,p=f.get(k);p||(p=new Set,f.set(k,p)),p.add(M),Promise.resolve().then(async()=>{let g=await L(a,{...an({peerId:k},T.m),signal:M.signal});if(g===void 0)throw x("request handler returned undefined");return g}).then(g=>P.send(g,k,{r:T.r}),g=>P.send(null,k,{r:T.r,e:Ce(g,"request failed").slice(0,512)})).catch(X).finally(()=>{let g=f.get(k);g?.delete(M),g&&!g.size&&f.delete(k),M.abort()})},Y=async(a,k)=>{let{target:A,metadata:T,onProgress:L,signal:M,timeoutMs:p}=k;if(Tn(M),!e(A,!1))throw xe("disconnected",`no active peer with id ${A}`);let g=de(20),C=new AbortController,_=new Promise((W,I)=>{let se={controller:C,getReceive:()=>E.onReceive,getReceiveProgress:()=>E.onReceiveProgress,peerId:A,resolve:W,reject:I,timer:null,...M===void 0?{}:{signal:M}},ee=()=>{y(g),I(xe("aborted","operation aborted"))};M&&(se.abortHandler=ee,M.addEventListener("abort",ee,{once:!0})),r[g]=se,p!==void 0&&(se.timer=setTimeout(()=>{y(g),se.reject(xe("timeout","request timed out"))},p))});try{let W=w.send(a,A,T===void 0?{r:g}:{r:g,m:T},U(L,T),C.signal);return await Promise.race([_,W.then(()=>_)])}finally{y(g)}},oe={request:Y,requestMany:async(a,k)=>{let{targets:A,onResult:T,...L}=k;return Tn(L.signal),await le(A.map(async M=>{try{let p={peerId:M,status:"fulfilled",value:await Y(a,{...L,target:M})};return T?.(p),p}catch(p){let g=he(p,"request failed");if(g.kind==="aborted"||!g.kind)throw g;let C=g.kind==="timeout"?{peerId:M,status:"timeout"}:g.kind==="disconnected"?{peerId:M,status:"disconnected"}:{peerId:M,status:"rejected",error:g};return T?.(C),C}}))},get onRequest(){return K},set onRequest(a){K=a,w.onMessage(a?G:null)},get onReceive(){return E.onReceive},set onReceive(a){N(a)},get onReceiveProgress(){return E.onReceiveProgress},set onReceiveProgress(a){E.onReceiveProgress=a}};return E.action=oe,s[u]=E,w.onMessage(K?G:null),oe},makeInternalAction:d,handleData:v,clearPeer:R}};var Mr=e=>e&&typeof e=="object"&&!Array.isArray(e)&&typeof e.k=="string"?{key:e.k,...typeof e.s=="string"?{streamId:e.s}:{},...typeof e.t=="string"?{trackId:e.t}:{},...Object.hasOwn(e,"m")?{metadata:e.m}:{}}:null,Dr=e=>n=>{let t=e.get(n);return t||(t=de(20),e.set(n,t)),t},Rn=()=>{let e=new WeakMap,n=new WeakMap,t=new Map,o=new Map,i=new Map,s=new Map,r=new WeakMap,f=new WeakMap;return{getStreamKey:Dr(e),getTrackKey:Dr(n),rememberRemoteStream:(c,d,v)=>{let y=r.get(d);y!==void 0&&t.get(y)===d&&t.delete(y),r.set(d,c),t.set(c,d),v&&o.set(v,d),d.getTracks?.().forEach(h=>{typeof h.id=="string"&&s.set(h.id,{track:h,stream:d})})},getRemoteStream:(c,d)=>t.get(c)??(d?o.get(d):void 0),rememberRemoteTrack:(c,d,v,y,h)=>{let R={track:d,stream:v},P=f.get(d);P!==void 0&&i.get(P)?.track===d&&i.delete(P),f.set(d,c),i.set(c,R),y&&s.set(y,R),h&&o.set(h,v)},getRemoteTrack:(c,d)=>i.get(c)??(d?s.get(d):void 0),hasRemoteMedia:()=>t.size>0||i.size>0,clearRemote:()=>{t.clear(),o.clear(),i.clear(),s.clear()}}},Br=({iterate:e,isActive:n,getSharedMediaPeer:t,onPeerError:o})=>{let i={},s={},r={},f=Rn(),c=S=>t(S)?.__trysteroMedia??r[S]??(r[S]=Rn()),d=(S,u,m,l)=>{let w=S[u]??(S[u]=[]);if(w.length>=64){console.warn(`${Z}: too many pending ${l} metadata messages`),o(u,x("too many pending media metadata messages"));return}w.push(m)},v=(S,u,m)=>{if(!S?.length)return;let l=u?S.findIndex(w=>{let D=m(w);return!D||D===u}):0;return l>=0?S.splice(l,1)[0]:void 0},y=(S,u,m,l)=>{n(S)&&(c(S).rememberRemoteStream(u,m,typeof m.id=="string"?m.id:void 0),P.onPeerStream?.(m,S,l))},h=(S,u,m,l,w)=>{n(S)&&(c(S).rememberRemoteTrack(u,m,l,typeof m.id=="string"?m.id:void 0,typeof l.id=="string"?l.id:void 0),P.onPeerTrack?.(m,l,S,w))},R=(S,u,m,l,w,D={})=>{let E={k:u,...D,...m===void 0?{}:{m}};return e(S,async(U,$)=>{await l(E,U),await w($)})},P={addStream:(S,u,m)=>R(u.target,f.getStreamKey(S),u.metadata,m,l=>l.addStream(S),{s:S.id}),removeStream:(S,u)=>{e(u,(m,l)=>l.removeStream(S))},addTrack:(S,u,m,l)=>R(m.target,f.getTrackKey(S),m.metadata,l,w=>w.addTrack(S,u),{s:u.id,t:S.id}),removeTrack:(S,u)=>{e(u,(m,l)=>l.removeTrack(S))},replaceTrack:(S,u,m,l)=>R(m.target,f.getTrackKey(u),m.metadata,l,w=>w.replaceTrack(S,u),{t:S.id}),receiveStreamMeta:(S,u)=>{if(!n(u))return;let m=Mr(S);if(!m)return;let l=c(u).getRemoteStream(m.key,m.streamId);if(l?.getTracks().length){y(u,m.key,l,m.metadata);return}d(i,u,m,"stream")},receiveTrackMeta:(S,u)=>{if(!n(u))return;let m=Mr(S);if(!m)return;let l=c(u).getRemoteTrack(m.key,m.trackId);if(l&&l.track.readyState!=="ended"&&(!l.stream.getTracks||l.stream.getTracks().includes(l.track))){h(u,m.key,l.track,l.stream,m.metadata);return}d(s,u,m,"track")},receiveRemoteStream:(S,u)=>{if(!n(S))return;let m=v(i[S],typeof u.id=="string"?u.id:void 0,l=>l.streamId);m&&y(S,m.key,u,m.metadata)},receiveRemoteTrack:(S,u,m)=>{if(!n(S))return;let l=s[S],w=typeof u.id=="string"?u.id:void 0,D=typeof m.id=="string"?m.id:void 0,E=l&&w?l.findIndex($=>$.trackId===w):-1,U=E>=0?l?.splice(E,1)[0]:v(l,D,$=>$.streamId);U&&h(S,U.key,u,m,U.metadata)},clearPeer:S=>{delete i[S],delete s[S],delete r[S]},onPeerStream:null,onPeerTrack:null};return P};var Cr="beforeunload",os=1e4,_e=e=>"@_"+e,cn=new Set,Or=()=>cn.forEach(e=>e()),ss=e=>(cn.add(e),cn.size===1&&addEventListener(Cr,Or),()=>{cn.delete(e),cn.size||removeEventListener(Cr,Or)}),Lr=(e,n,t,{onPeerHandshake:o,onHandshakeError:i,handshakeTimeoutMs:s=os,maxReceiveBytes:r,isPassive:f=!1,onBeforeLeave:c}={})=>{let d={},v={},y={},h={onPeerJoin:null,onPeerLeave:null},R=X,P=null,S=(p,g)=>(p?Array.isArray(p)?p:[p]:ce(v)).flatMap(C=>{let _=v[C];return _?[Promise.resolve(g(C,_))]:(console.warn(`${Z}: no peer with id ${C} found`),[])}),u=(p,g,C)=>{let _=d[p];!_||g&&_!==g||(A.send("",p).catch(X),N(p,_,C))},m=(p,g)=>u(p,void 0,g),l=Br({onPeerError:m,iterate:(p,g)=>S(p,(C,_)=>g(C,_)),isActive:p=>!!v[p],getSharedMediaPeer:p=>d[p]??null}),w=Er({onPeerError:m,...r===void 0?{}:{maxReceiveBytes:r},getPeer:(p,g)=>(g?d:v)[p],getPeerIds:p=>ce(p?d:v),canReceiveFromPeer:(p,g)=>M.canReceiveFromPeer(p,g)}),D=w.makeInternalAction,E=w.handleData,U=w.makeAction,$=(p,g=x("peer disconnected"))=>{let C=he(g,"peer disconnected");M.clearPeer(p,C),delete d[p],delete v[p],w.clearPeer(p,C),y[p]?.splice(0).forEach(_=>_.reject(C)),delete y[p],l.clearPeer(p)},N=(p,g,C)=>{let _=d[p];if(!_||g&&_!==g)return;let W=!!v[p];$(p,C),_.destroy(),W&&h.onPeerLeave?.(p),n(p)},K=()=>P??(P=(async()=>{c?.();let p=new AbortController;A.send("",void 0,void 0,void 0,p.signal).catch(X),await new Promise(g=>setTimeout(g,99)),p.abort();try{Se(d).forEach(([g,C])=>{C.destroy(),$(g,x("room left"))})}finally{try{R()}finally{t()}}})()),G=D(_e("ping")),Y=D(_e("pong")),oe=D(_e("signal")),a=D(_e("stream"),{maxPayloadBytes:65536}),k=D(_e("track"),{maxPayloadBytes:65536}),A=D(_e("leave"),{sendToPending:!0,receiveWhilePending:!0}),T=D(_e("hsdata"),{sendToPending:!0,receiveWhilePending:!0,maxPayloadBytes:65536}),L=D(_e("hsready"),{sendToPending:!0,receiveWhilePending:!0}),M=cr({...o===void 0?{}:{onPeerHandshake:o},...i===void 0?{}:{onHandshakeError:i},handshakeTimeoutMs:s,sendHandshakeData:T.send,sendHandshakeReady:L.send,onActivate:(p,g)=>{v[p]=g,g.setHandlers({signal:C=>{v[p]===g&&oe.send(C,p).catch(X)}}),h.onPeerJoin?.(p)},onFailure:(p,g,C)=>u(p,g,C)});return G.onMessage((p,g)=>{Y.send("",g).catch(X)}),Y.onMessage((p,g)=>{let C=y[g];C?.shift()?.resolve(),C&&!C.length&&delete y[g]}),oe.onMessage((p,g)=>{v[g]?.signal(p)}),a.onMessage((p,g)=>l.receiveStreamMeta(p,g)),k.onMessage((p,g)=>l.receiveTrackMeta(p,g)),A.onMessage((p,g)=>N(g,void 0,x("peer left room"))),T.onMessage((p,g,C)=>M.receiveHandshakeData(p,g,C)),L.onMessage((p,g)=>M.receiveHandshakeReady(g)),e((p,g)=>{let C=d[g];if(C){if(C===p)return;C.destroy(),$(g,x("peer replaced"))}d[g]=p,M.addPeer(g,p),p.setHandlers({data:_=>{d[g]===p&&E(g,_)},stream:_=>l.receiveRemoteStream(g,_),track:(_,W)=>l.receiveRemoteTrack(g,_,W),close:()=>N(g,p,x("peer disconnected")),error:_=>{console.error(`${Z} peer error:`,_),N(g,p,_)}}),M.start(g,p)}),Jn&&(R=ss(()=>K().catch(X))),{makeAction:U,leave:K,ping:async p=>{if(!v[p])throw x(`no active peer with id ${p}`);let g=Date.now();return await new Promise((C,_)=>{let W=y[p]??(y[p]=[]),I=()=>{let ee=y[p];if(!ee)return;let fe=ee.indexOf(se);fe>-1&&ee.splice(fe,1),ee.length||delete y[p]},se={resolve:()=>{I(),C()},reject:ee=>{I(),_(ee)}};W.push(se),G.send("",p).catch(ee=>se.reject(he(ee,"peer disconnected")))}),Date.now()-g},isPassive:()=>f,getPeers:()=>Vn(Se(v).map(([p,g])=>[p,g.connection])),addStream:(p,g={})=>l.addStream(p,g,a.send),removeStream:(p,g={})=>{l.removeStream(p,g.target)},addTrack:(p,g,C={})=>l.addTrack(p,g,C,k.send),removeTrack:(p,g={})=>{l.removeTrack(p,g.target)},replaceTrack:(p,g,C={})=>l.replaceTrack(p,g,C,k.send),get onPeerJoin(){return h.onPeerJoin},set onPeerJoin(p){h.onPeerJoin=p,p&&ce(v).forEach(g=>p(g))},get onPeerLeave(){return h.onPeerLeave},set onPeerLeave(p){h.onPeerLeave=p},get onPeerStream(){return l.onPeerStream},set onPeerStream(p){l.onPeerStream=p},get onPeerTrack(){return l.onPeerTrack},set onPeerTrack(p){l.onPeerTrack=p}}};var Hr=1,Ir=2,xr=(e,n)=>{let t=ue(e),o=new Uint8Array(3+t.byteLength+n.byteLength);return o[0]=Hr,o[1]=t.byteLength>>>8&255,o[2]=t.byteLength&255,o.set(t,3),o.set(n,3+t.byteLength),o},is=(e,n)=>{let t=ue(e),o=new Uint8Array(4+t.byteLength);return o[0]=Ir,o[1]=Number(n),o[2]=t.byteLength>>>8&255,o[3]=t.byteLength&255,o.set(t,4),o},Ur=(e,n)=>{if(e.byteLength<n+2)return null;let t=(e[n]??0)<<8|(e[n+1]??0),o=n+2+t;return t<=0||t>128||e.byteLength<o?null:{roomToken:we(e.subarray(n+2,o)),headerSize:o}},as=e=>{let n=new Uint8Array(e);if(n.byteLength<3||n.byteLength>16515)return null;if(n[0]===Hr){let t=Ur(n,1);return t?{type:"room",roomToken:t.roomToken,payload:n.subarray(t.headerSize).slice().buffer}:null}if(n[0]===Ir){let t=Ur(n,2);return t?{type:"presence",roomToken:t.roomToken,isPresent:n[1]===1}:null}return null},En=e=>{let{connection:n,channel:t}=e;return e.isDead||n.connectionState==="closed"||n.connectionState==="failed"||n.iceConnectionState==="closed"||n.iceConnectionState==="failed"||t?.readyState==="closing"||t?.readyState==="closed"},qr=e=>{if(En(e))return"stale";let{channel:n}=e;return!n||n.readyState!=="open"?"transient":"live"},Nr=class{constructor(){ae(this,"rooms",new Map);ae(this,"unclaimedDataTimers",new WeakMap);ae(this,"pendingDataTimers",new WeakMap);ae(this,"byApp",{})}registerRoom(e,n,t,o){let i=this.rooms.get(e)??new Map;if(i.has(n))throw x("room membership already registered");let s={token:null,tokenPromise:t,...o};i.set(n,s),this.rooms.set(e,i);let r=()=>this.rooms.get(e)?.get(n)===s,f=c=>{if(s.token)for(let d of pe(this.byApp[e]??{}))try{this.sendRoomPresence(d,s.token,c)}catch{}};return t.then(c=>{if(r()){s.token=c;for(let d of pe(this.byApp[e]??{}))d.remoteRoomTokens.has(c)&&this.attachRoom(e,n,s,d),this.discardUnboundData(d);r()&&s.active&&f(!0)}}),{connect:(c,d,v)=>{if(!r()){d.destroy();return}let y=this.reusable(e,c);y&&y.peer!==d&&d.destroy();let h=y??this.register(e,c,d,v);if(this.attachRoom(e,n,s,h),!y)for(let R of i.values())R.active&&R.token&&this.sendRoomPresence(h,R.token,!0)},reuse:c=>{if(!r())return!1;let d=this.reusable(e,c);return d?(this.attachRoom(e,n,s,d),!0):!1},setActive:c=>{!r()||s.active===c||(s.active=c,f(c))},leave:()=>{if(r()){i.delete(n),i.size||this.rooms.delete(e),f(!1);for(let c of pe(this.byApp[e]??{})){let d=c.bindings[n];d?.handlers.close?.(),d?.detach(),this.discardUnboundData(c)}}}}}owns(e,n,t){return this.byApp[e]?.[n]?.peer===t}reusable(e,n){let t=this.byApp[e]?.[n];if(t&&En(t.peer)){this.clear(e,n,{destroyPeer:!0});return}return t}attachRoom(e,n,t,o){if(this.rooms.get(e)?.get(n)!==t||o.isClosing||this.get(e,o.peerId)!==o)return;let{proxy:i,isNew:s}=this.bind(n,t.tokenPromise,o,{onDetach:()=>t.onDetach(o.peerId,o.peer)});s&&t.onPeer(i,o.peerId,o.peer)}get(e,n){return this.byApp[e]?.[n]}sendRoomPresence(e,n,t){e.isClosing||En(e.peer)||e.peer.sendData(is(n,t))}clear(e,n,{destroyPeer:t}){let o=this.byApp[e],i=o?.[n];if(!i||i.isClosing)return;i.idleTimer=H(i.idleTimer),this.clearDataTimers(i),i.isClosing=!0,t&&!i.peer.isDead&&i.peer.destroy();let s=pe(i.bindings);i.bindings={},i.bindingsByToken={},i.controlRoomId=null,delete o[n],s.forEach(r=>{r.handlers.close?.(),r.pendingData.length=0,r.pendingSendData.length=0,r.pendingTracks.length=0}),i.media.clearRemote(),i.pendingDataByToken.clear(),i.remoteRoomTokens.clear(),ce(o).length===0&&delete this.byApp[e]}register(e,n,t,o){var f;let i=this.byApp[e]?.[n];if(i){if(i.idleTimer=H(i.idleTimer),i.peer===t)return i;this.clear(e,n,{destroyPeer:!0})}let s={appId:e,peerId:n,peer:t,bindings:{},bindingsByToken:{},pendingDataByToken:new Map,remoteRoomTokens:new Set,idleTimer:null,controlRoomId:null,streamOwners:new Map,trackOwners:new Map,media:Rn(),idleMs:o,isClosing:!1};((f=this.byApp)[e]??(f[e]={}))[n]=s;let r=()=>{this.owns(e,n,t)&&this.clear(e,n,{destroyPeer:!0})};return t.setHandlers({data:c=>this.dispatchData(s,c),signal:c=>this.dispatchSignal(s,c),close:r,error:c=>{console.error(`${Z} peer error:`,c),r()},track:(c,d)=>this.dispatchTrack(s,c,d)}),s}bind(e,n,t,{onDetach:o}){let i=t.bindings[e];if(i)return t.idleTimer=H(t.idleTimer),{proxy:i.proxy,isNew:!1};let s={roomId:e,roomToken:null,roomTokenPromise:n,handlers:{},pendingData:[],pendingSendData:[],pendingTracks:[],detach:X,proxy:{}},r=()=>{if(t.bindings[e]!==s)return;let c=ce(t.bindings).length===1&&(t.streamOwners.size>0||t.trackOwners.size>0||t.media.hasRemoteMedia());c||this.pruneRoomOwnership(t,e),delete t.bindings[e],s.roomToken&&t.bindingsByToken[s.roomToken]===s&&delete t.bindingsByToken[s.roomToken],t.controlRoomId===e&&(t.controlRoomId=ce(t.bindings)[0]??null),this.discardUnboundData(t),o(),c?this.clear(t.appId,t.peerId,{destroyPeer:!0}):this.scheduleIdleTimer(t)},f={get connection(){return t.peer.connection},get channel(){return t.peer.channel},get isDead(){return t.peer.isDead},getOffer:c=>t.peer.getOffer(c),signal:c=>t.peer.signal(c),sendData:c=>{if(!s.roomToken){s.pendingSendData.push(c);return}t.peer.sendData(xr(s.roomToken,c))},destroy:()=>r(),setHandlers:c=>{Object.assign(s.handlers,c),this.flushBindingQueues(t,s)},addStream:c=>{let d=t.streamOwners.get(c)??new Set,v=d.size===0;d.add(e),t.streamOwners.set(c,d),v&&t.peer.addStream(c)},removeStream:c=>this.releaseStreamOwner(t,c,e),addTrack:(c,d)=>{let v=t.trackOwners.get(c)??{stream:d,rooms:new Set},y=v.rooms.size===0;return v.stream=d,v.rooms.add(e),t.trackOwners.set(c,v),y?t.peer.addTrack(c,d):t.peer.connection.getSenders().find(h=>h.track===c)??t.peer.addTrack(c,d)},removeTrack:c=>this.releaseTrackOwner(t,c,e),replaceTrack:async(c,d)=>{let v=t.trackOwners.get(c);if(await t.peer.replaceTrack(c,d),v&&t.trackOwners.get(c)===v){t.trackOwners.delete(c);let y=t.trackOwners.get(d)??{stream:v.stream,rooms:new Set};v.rooms.forEach(h=>y.rooms.add(h)),t.trackOwners.set(d,y)}},__trysteroMedia:t.media};return s.proxy=f,s.detach=r,t.bindings[e]=s,t.controlRoomId??(t.controlRoomId=e),t.idleTimer=H(t.idleTimer),n.then(c=>{if(t.isClosing||t.bindings[e]!==s)return;s.roomToken=c,t.bindingsByToken[c]=s;let d=t.pendingDataByToken.get(c);d?.length&&(s.pendingData.push(...d),t.pendingDataByToken.delete(c));let v=s.pendingSendData.splice(0);En(t.peer)||v.forEach(y=>{try{t.peer.sendData(xr(c,y))}catch{}}),this.flushBindingQueues(t,s),this.discardUnboundData(t)}),{proxy:f,isNew:!0}}releaseStreamOwner(e,n,t){let o=e.streamOwners.get(n);o&&(o.delete(t),o.size===0&&(e.streamOwners.delete(n),e.peer.removeStream(n)))}releaseTrackOwner(e,n,t){let o=e.trackOwners.get(n);o&&(o.rooms.delete(t),o.rooms.size===0&&(e.trackOwners.delete(n),e.peer.removeTrack(n)))}pruneRoomOwnership(e,n){e.streamOwners.forEach((t,o)=>this.releaseStreamOwner(e,o,n)),e.trackOwners.forEach((t,o)=>this.releaseTrackOwner(e,o,n))}scheduleIdleTimer(e){e.isClosing||ce(e.bindings).length>0||(e.idleTimer=H(e.idleTimer),e.idleTimer=setTimeout(()=>{let n=this.byApp[e.appId]?.[e.peerId];!n||ce(n.bindings).length>0||this.clear(e.appId,e.peerId,{destroyPeer:!0})},e.idleMs))}getSignalBinding(e){if(e.controlRoomId){let t=e.bindings[e.controlRoomId];if(t?.handlers.signal)return t}let n=pe(e.bindings).find(t=>!!t.handlers.signal);return n?(e.controlRoomId=n.roomId,n):null}flushBindingQueues(e,n){let{handlers:t}=n;if(t.data&&n.pendingData.length>0){let o=n.pendingData.splice(0);this.syncDataTimers(e),o.forEach(i=>t.data?.(i))}else this.syncDataTimers(e);(t.track||t.stream)&&n.pendingTracks.length&&n.pendingTracks.splice(0).forEach(({track:o,stream:i})=>{t.track?.(o,i),t.stream?.(i)})}unclaimedBufferedFrameCount(e){let n=0;for(let t of e.pendingDataByToken.values())n+=t.length;return n}boundBufferedFrameCount(e){let n=0;for(let t of pe(e.bindings))n+=t.pendingData.length;return n}bufferedFrameCount(e){return this.unclaimedBufferedFrameCount(e)+this.boundBufferedFrameCount(e)}clearDataTimers(e){H(this.unclaimedDataTimers.get(e)),this.unclaimedDataTimers.delete(e),H(this.pendingDataTimers.get(e)),this.pendingDataTimers.delete(e)}syncDataTimers(e){if(e.isClosing){this.clearDataTimers(e);return}this.unclaimedBufferedFrameCount(e)===0?(H(this.unclaimedDataTimers.get(e)),this.unclaimedDataTimers.delete(e)):this.unclaimedDataTimers.has(e)||this.unclaimedDataTimers.set(e,setTimeout(()=>{this.unclaimedDataTimers.delete(e),e.pendingDataByToken.clear()},1e4)),this.boundBufferedFrameCount(e)===0?(H(this.pendingDataTimers.get(e)),this.pendingDataTimers.delete(e)):this.pendingDataTimers.has(e)||this.pendingDataTimers.set(e,setTimeout(()=>{this.pendingDataTimers.delete(e),this.boundBufferedFrameCount(e)>0&&this.failData(e,"room data handler timed out")},1e4))}canBindRoomToken(e,n){return pe(e.bindings).some(t=>!t.roomToken)||[...this.rooms.get(e.appId)?.values()??[]].some(t=>!t.token||t.token===n)}discardUnboundData(e){for(let n of e.pendingDataByToken.keys())this.canBindRoomToken(e,n)||e.pendingDataByToken.delete(n);this.syncDataTimers(e)}failData(e,n){console.warn(`${Z}: ${n}; disconnecting peer ${e.peerId}`),this.clear(e.appId,e.peerId,{destroyPeer:!0})}dispatchData(e,n){if(e.isClosing)return;let t=as(n);if(!t){this.failData(e,"invalid or incompatible room frame");return}if(t.type==="presence"){if(t.isPresent){if(!e.remoteRoomTokens.has(t.roomToken)&&e.remoteRoomTokens.size>=64){this.failData(e,"too many advertised rooms");return}e.remoteRoomTokens.add(t.roomToken);for(let[i,s]of this.rooms.get(e.appId)??[])s.token===t.roomToken&&this.attachRoom(e.appId,i,s,e)}else{e.remoteRoomTokens.delete(t.roomToken),e.pendingDataByToken.delete(t.roomToken);let i=e.bindingsByToken[t.roomToken];i?.handlers.close?.(),i?.detach(),this.syncDataTimers(e)}return}let o=e.bindingsByToken[t.roomToken];if(!o){if(!this.canBindRoomToken(e,t.roomToken)||this.bufferedFrameCount(e)>=64)return;let i=e.pendingDataByToken.get(t.roomToken)??[];i.push(t.payload),e.pendingDataByToken.set(t.roomToken,i),this.syncDataTimers(e);return}if(o.handlers.data)o.handlers.data(t.payload);else{if(this.bufferedFrameCount(e)>=64){this.failData(e,"too much data waiting for a room handler");return}o.pendingData.push(t.payload),this.syncDataTimers(e)}}dispatchSignal(e,n){let t=this.getSignalBinding(e);t?t.handlers.signal?.(n):n.type==="offer"&&this.clear(e.appId,e.peerId,{destroyPeer:!0})}dispatchTrack(e,n,t){pe(e.bindings).forEach(o=>{if(o.handlers.track||o.handlers.stream){o.handlers.track?.(n,t),o.handlers.stream?.(t);return}o.pendingTracks.push({track:n,stream:t})})}};var _r=23333,cs=57333,ls=12,fs=7533,ds=23333,ln="offer-placeholder",us=["offer","answer","candidate"],zr=e=>{if(typeof e=="string")try{let n=Te(e);return n&&typeof n=="object"&&!Array.isArray(n)?n:null}catch{return null}return e&&typeof e=="object"&&!Array.isArray(e)?e:null},ze=(e,n)=>typeof e[n]=="string"&&e[n]?e[n]:void 0,jr=e=>!!(e&&typeof e=="object"&&typeof e.signal=="function"&&typeof e.destroy=="function"&&typeof e.setHandlers=="function"),$r=(e,n=!1)=>us.some(t=>t in e&&(typeof e[t]!="string"||e[t]===""))||"peer"in e&&(n||e.peer!==void 0&&!jr(e.peer)),Fr=e=>{let n=zr(e);if(!n||$r(n,typeof e=="string"))return!1;let t=ze(n,"peerId");return!!(t&&t!==te&&n.passive!==!0&&!ze(n,"answer")&&!ze(n,"candidate"))},ms=(e,n,t,o,i,s)=>{e.toCipher(n).then(r=>{e.isLeaving()||!s()||o(t,re(i(r.sdp)))})},ys=()=>({offerPeer:null,offerId:null,offerSdp:null,offerInitPromise:null,offerAnswered:!1,offerRelays:[],offerSignalRelays:[],offerSignalBacklog:[],offerRelayTimers:[],offerExpiryTimer:null,connectedPeer:null,connectedPeerUnhealthySinceMs:null,answeringExpiryTimer:null,answeringPeer:null,answerSent:!1,answerReplay:null,connectionErrorReported:!1}),gs=e=>[...e.turnConfig??[],...e.rtcConfig?.iceServers??[]].some(({urls:n})=>(Array.isArray(n)?n:[n]).some(t=>/^turns?:/i.test(t))),ps=(e,n)=>`could not connect to peer ${e} after exchanging SDP; ${gs(n)?"check that your TURN server URLs and credentials are reachable by both peers":"configure TURN servers with turnConfig or rtcConfig.iceServers"}`,Bn=(e,n,t)=>{e.isLeaving()||n.connectedPeer||n.connectionErrorReported||(n.connectionErrorReported=!0,e.onJoinError?.({error:ps(t,e.config),appId:e.appId,peerId:t,roomId:e.roomId}))},dn=(e,n)=>e[n]??(e[n]=ys()),Mn=new WeakMap,Cn=e=>{Mn.delete(e),e.answeringExpiryTimer=H(e.answeringExpiryTimer),e.answeringPeer=null,e.answerSent=!1,e.answerReplay=null},fn=(e,n)=>{e.answeringPeer===n&&(Cn(e),e.connectedPeer!==n&&!n.isDead&&n.destroy())},Wr=(e,n)=>{e.answeringPeer&&e.answeringPeer!==n&&!e.answeringPeer.isDead&&e.answeringPeer.destroy(),Cn(e),e.connectedPeer=n,e.connectedPeerUnhealthySinceMs=null},ut=(e,n)=>{e?.connectedPeer===n&&(e.connectedPeer=null,e.connectedPeerUnhealthySinceMs=null)},Dn=(e,n,t)=>{e.connectedPeer&&(e.connectedPeer.isDead||e.connectedPeer.destroy(),e.connectedPeer=null,e.connectedPeerUnhealthySinceMs=null)},mt=(e,n)=>{e.offerRelayTimers[n]=H(e.offerRelayTimers[n]),e.offerRelays[n]&&(e.offerRelays[n]=void 0)},ft=(e,n)=>{e?.offerRelays[n]===ln&&mt(e,n)},je=e=>{Mn.delete(e),e.offerExpiryTimer=H(e.offerExpiryTimer),e.offerInitPromise=null,e.offerRelays.forEach((n,t)=>mt(e,t)),e.offerRelays=[],e.offerSignalRelays=[],e.offerRelayTimers=[],e.offerSignalBacklog=[],e.offerPeer&&e.offerPeer!==e.connectedPeer&&(e.offerPeer.isDead||e.offerPeer.destroy()),e.offerPeer=null,e.offerId=null,e.offerSdp=null,e.offerAnswered=!1,e.connectionErrorReported=!1},hs=(e,n,t,o)=>{H(n.answeringExpiryTimer),n.answeringExpiryTimer=setTimeout(()=>{let i=e.peerStates[t];!i||i.connectedPeer||i.answeringPeer!==o||(i.answerSent&&Bn(e,i,t),fn(i,o),e.checkDeactivate())},ds)},dt=(e,n,t,o=cs)=>{H(n.offerExpiryTimer);let i=n.offerId;n.offerExpiryTimer=setTimeout(()=>{let s=e.peerStates[t];!s||s.connectedPeer||s.offerId!==i||(s.offerAnswered&&Bn(e,s,t),je(s),e.checkDeactivate())},o)},Kr=(e,n,t,o,i)=>{let s=()=>{n.offerPeer===o&&!n.connectedPeer&&(n.offerAnswered&&Bn(e,n,t),je(n)),e.disconnectPeer(o,t),e.checkDeactivate()};o.setHandlers({connect:()=>e.connectPeer(o,t),...i?{signal:i}:{},close:s,error:s})},ws=(e,n,t)=>{if(n.offerPeer&&n.offerId&&n.offerSdp)return Promise.resolve({peer:n.offerPeer,offer:n.offerSdp,offerId:n.offerId});if(n.offerInitPromise)return n.offerInitPromise;let i=(async()=>{let s;try{s=(await e.offerManager.checkout(1,!1,e.encryptOffer))[0]}catch(c){if(e.isLeaving()||n.offerInitPromise!==i)return null;throw c}if(!s)throw x("failed to allocate offer peer");let{peer:r,offer:f}=s;return e.isLeaving()||n.offerInitPromise!==i?(r.destroy(),null):(n.offerPeer=r,n.offerId=de(ls),n.offerSdp=f,n.offerAnswered=!1,n.connectionErrorReported=!1,n.offerSignalBacklog=[],Kr(e,n,t,r,c=>{n.offerPeer===r&&(n.offerSignalBacklog.push(c),n.offerSignalRelays.forEach(d=>d?.(c)))}),dt(e,n,t),{peer:r,offer:f,offerId:n.offerId})})().finally(()=>{n.offerInitPromise===i&&(n.offerInitPromise=null)});return n.offerInitPromise=i},Jr=async(e,n,t,o,i=0)=>{let s=e.peerStates[t];if(!s||s.connectedPeer||s.answeringPeer||s.offerAnswered){ft(s,n);return}if(s.offerRelays[n]!==ln)return;let[r,f]=await le([Le(qe(e.rootTopicPlaintext,t)),ws(e,s,t)]);if(!f){ft(s,n);return}if(e.isLeaving()){je(s);return}if(s.connectedPeer||s.answeringPeer||s.offerAnswered||s.offerRelays[n]!==ln){ft(s,n);return}s.offerRelayTimers[n]=H(s.offerRelayTimers[n]),s.offerRelays[n]=!0,s.offerRelayTimers[n]=setTimeout(()=>{if(i>=2||e.isLeaving()||s.connectedPeer||s.answeringPeer||s.offerAnswered||s.offerPeer!==f.peer||s.offerId!==f.offerId){Ps(e,t,n);return}s.offerRelays[n]=ln,Jr(e,n,t,o,i+1)},i===0&&e.announceIntervals[n]===void 0?2e3:(e.announceIntervals[n]??e.announceIntervalMs)*.9);let c=!1;s.offerSignalRelays[n]=d=>{c&&(e.isLeaving()||s.connectedPeer||s.offerPeer!==f.peer||s.offerId!==f.offerId||d.type!=="candidate"||ms(e,d,r,o,v=>({peerId:te,offerId:f.offerId,candidate:v,...e.isPassive?{passive:!0}:{}}),()=>!s.connectedPeer&&s.offerPeer===f.peer&&s.offerId===f.offerId))},o(r,re({peerId:te,offerId:f.offerId,offer:f.offer,...e.isPassive?{passive:!0}:{}})),c=!0,s.offerSignalBacklog.forEach(d=>s.offerSignalRelays[n]?.(d))},vs=async(e,n,t,o,i,s)=>{let r=dn(e.peerStates,t);if(r.answeringPeer||r.offerAnswered){let u=r.answerReplay,m=u?.lastSentAt[n];if(r.answeringPeer&&!r.answeringPeer.isDead&&u&&u.offer===o&&u.offerId===i&&(m===void 0||Date.now()-m>=1e3)){u.lastSentAt[n]=Date.now();let l=await Le(qe(e.rootTopicPlaintext,t));if(!e.isLeaving()&&r.answerReplay===u&&!r.connectedPeer){let w=D=>s(l,D);u.relays[n]=w,u.messages.forEach(w)}}return}let f=!!(r.offerPeer||r.offerRelays.some(Boolean));if(f&&te<t)return;f&&je(r);let c=e.initPeer(!1,e.config),d={offer:o,offerId:i,messages:[],lastSentAt:[],relays:[]};d.lastSentAt[n]=Date.now(),r.answeringPeer=c,r.answerSent=!1,r.answerReplay=d,r.connectionErrorReported=!1,hs(e,r,t,c);let v=()=>{r.answeringPeer===c&&!r.connectedPeer&&r.answerSent&&Bn(e,r,t),fn(r,c),e.disconnectPeer(c,t),e.checkDeactivate()};c.setHandlers({connect:()=>e.connectPeer(c,t),close:v,error:v});let y;try{y=await e.toPlain({type:"offer",sdp:o})}catch{fn(r,c),e.onJoinError?.({error:"incorrect room password when decrypting offer",appId:e.appId,peerId:t,roomId:e.roomId});return}if(c.isDead){fn(r,c);return}let h=await Le(qe(e.rootTopicPlaintext,t));if(e.isLeaving()||r.answerReplay!==d)return;d.relays[n]=u=>s(h,u);let R=[],P=!1,S=u=>{e.toCipher(u).then(m=>{if(e.isLeaving()||r.answeringPeer!==c||c.isDead)return;let l={peerId:te};u.type==="answer"?(r.answerSent=!0,l.answer=m.sdp):l.candidate=m.sdp,i&&(l.offerId=i),e.isPassive&&(l.passive=!0);let w=re(l),D=Date.now();d.messages.push(w),d.relays.forEach((E,U)=>{E&&(d.lastSentAt[U]=D,E(w))}),u.type==="answer"&&!P&&(P=!0,R.splice(0).forEach(S))})};c.setHandlers({signal:u=>{if(!(e.isLeaving()||r.answeringPeer!==c||c.isDead)&&!(u.type!=="answer"&&u.type!=="candidate")){if(u.type==="candidate"&&!P){R.push(u);return}S(u)}}}),await c.signal(y)},ks=async(e,n,t,o,i)=>{let s;try{s=await e.toPlain({type:wn,sdp:t})}catch{return}let r=e.peerStates[n],f=o&&r?.offerPeer&&r.offerId===o?r.offerPeer:null,c=!o||r?.answerReplay?.offerId===o?r?.answeringPeer:null,d=!o&&r?.offerPeer?r.offerPeer:null,v=i&&!i.isDead?i:f??c??d;v&&!v.isDead&&v.signal(s)},bs=async(e,n,t,o,i)=>{let s;try{s=await e.toPlain({type:"answer",sdp:t})}catch{i&&(e.offerManager.reclaimLeased(i),i.isDead||i.destroy()),e.onJoinError?.({error:"incorrect room password when decrypting answer",appId:e.appId,peerId:n,roomId:e.roomId});return}if(i){let r=dn(e.peerStates,n);if(e.offerManager.claimLeased(i),r.connectedPeer||r.offerAnswered||r.answeringPeer&&!r.answeringPeer.isDead&&te>n){i.destroy();return}if(r.answeringPeer){let f=r.answeringPeer;fn(r,f)}je(r),r.offerPeer=i,r.offerId=o??null,r.offerAnswered=!0,dt(e,r,n,_r),Kr(e,r,n,i),i.signal(s)}else{let r=e.peerStates[n];if(!r||!r.offerPeer||r.offerAnswered||o&&r.offerId&&o!==r.offerId||r.offerPeer.isDead)return;r.offerAnswered=!0,dt(e,r,n,_r),r.offerPeer.signal(s)}},Ps=(e,n,t)=>{let o=e.peerStates[n];!o||o.connectedPeer||o.offerRelays[t]&&(mt(o,t),e.checkDeactivate())},Vr=e=>n=>async(t,o,i)=>{if(e.isLeaving())return;let s=zr(o);if(!s||$r(s,typeof o=="string"))return;let r=ze(s,"peerId")??"",f=ze(s,"offer"),c=ze(s,"answer"),d=ze(s,"candidate"),v=ze(s,"offerId"),y=jr(s.peer)?s.peer:void 0,h=s.passive===!0;if(!r||r===te)return;let[R,P]=await le([e.rootTopicP,e.selfTopicP]);if(e.isLeaving()||t!==R&&t!==P||e.isPassive&&h||(e.isPassive&&!e.isActive&&!c&&!d&&(e.isActive=!0,e.requeueAnnounce?.()),e.isPassive&&!e.isActive))return;let S=e.peerStates[r],u=S?.connectedPeer;if(u&&S){let m=qr(u);if(m==="live"){S.connectedPeerUnhealthySinceMs=null;return}if(m==="stale")Dn(S,r,"message-from-stale-peer");else{let l=Date.now(),w=S.connectedPeerUnhealthySinceMs??l;if(S.connectedPeerUnhealthySinceMs=w,l-w<fs)return;Dn(S,r,"message-from-prolonged-disconnect")}}if(!e.reusePeer(r)){if(r&&!f&&!c&&!d){let m=dn(e.peerStates,r),l=te<r;if(m.answeringPeer||m.connectedPeer||m.offerAnswered)return;if(!l&&!m.offerPeer){let w=Mn.get(m);w||(w=[],Mn.set(m,w));let D=w[n];if(D!==void 0&&Date.now()-D<1e3)return;w[n]=Date.now();let E=await Le(qe(e.rootTopicPlaintext,r));!e.isLeaving()&&!m.connectedPeer&&!m.answeringPeer&&!m.offerAnswered&&i(E,re({peerId:te}));return}return m.offerRelays[n]?void 0:(m.offerRelays[n]=ln,Jr(e,n,r,i))}if(f)return vs(e,n,r,f,v,i);if(d)return ks(e,r,d,v,y);if(c)return bs(e,r,c,v,y)}};var On=5333,Ss=[233,533,1333],Gr=7533,Ts=123333,yt=({init:e,subscribe:n,announce:t,deactivate:o})=>{let i={},s={},r=new Nr,f=()=>pe(i).some(y=>ce(y).length>0),c=!1,d=[],v=X;return(y,h,R)=>{if(!y)throw x("requires a config map as the first argument");if(R&&typeof R!="object")throw x("third argument must be a callbacks object");let{appId:P}=y,S=R?.onJoinError,u=R?.onPeerHandshake,m=R?.handshakeTimeoutMs;if(!P)throw x("config map is missing appId field");if(!h)throw x("roomId argument required");if(y.maxReceiveBytes!==void 0&&(!Number.isSafeInteger(y.maxReceiveBytes)||y.maxReceiveBytes<=0))throw x("maxReceiveBytes must be a positive safe integer");if(m!==void 0&&(!Number.isFinite(m)||m<=0))throw x("handshakeTimeoutMs must be a positive number");if(i[P]?.[h])return i[P][h];s[P]?.[h]?.(!0);let l=qe(Z,P,h),w=Le(l),D=Le(qe(l,te)),E=er(y.password??"",P,h),U=nr(P,h),$=y._test_only_sharedPeerIdleMs??Ts,N=!1,K=z=>async j=>({type:j.type,sdp:await z(E,j.sdp)}),G=K(sr),Y=K(or),oe=()=>rt(!0,y),a=!1,k=new ir(oe),A=async z=>{let j=await z.getOffer();if(!j||j.type!=="offer")throw x("failed to get offer for peer");return(await Y(j)).sdp},T=(z,j)=>{Pe.connect(j,z,$)},L=!1,M=()=>{g||!a||L||(L=!0,queueMicrotask(()=>{L=!1,N||I.requeueAnnounce?.()}))},p=(z,j)=>{if(N)return;let V=I.peerStates[j];V?.connectedPeer===z&&(Dn(V,j,"close-event"),W(),M())},g=!!y.passive,C,_=X,W=()=>{if(!g||!I.isActive)return;let z=!1;Se(I.peerStates).forEach(([j,V])=>{V.connectedPeer||V.answeringPeer||V.offerInitPromise||V.offerPeer||V.offerRelays.some(Boolean)?z=!0:delete I.peerStates[j]}),z||(I.isActive=!1,C=H(C),ye.forEach(H),ye.length=0,_(),Pe.setActive(!1))},I={appId:P,roomId:h,config:y,peerStates:{},rootTopicPlaintext:l,rootTopicP:w,selfTopicP:D,toPlain:G,toCipher:Y,isLeaving:()=>N,isPassive:g,isActive:!g,onJoinError:S,offerManager:k,encryptOffer:A,initPeer:rt,connectPeer:T,disconnectPeer:p,reusePeer:z=>Pe.reuse(z),checkDeactivate:W,announceIntervals:[],announceIntervalMs:On},se={config:y,appId:P,roomId:h,isPassive:g},ee=Vr(I);if(!c){let z=e(y);d=(Array.isArray(z)?z:[z]).map(j=>Promise.resolve(j)),c=!0,v=y.relayConfig?.manualReconnection?X:Qt()}let fe=d.map(()=>On),Ae=d.map(()=>0),Re=d.map(()=>0),ye=[],b=d.map(async(z,j)=>n(await z,await w,await D,ee(j),V=>k.getOffers(V,A),se));le([w,D]).then(([z,j])=>{if(N)return;let V=async(ve,ie)=>{if(N||g&&!I.isActive)return;let $e=g?{passive:!0}:void 0,ke;try{ke=await t(ve,z,j,$e,se),Re[ie]=0}catch(lo){if(N)return;let St=Re[ie]??0;St===0&&y.relayConfig?.warnOnRelayFailure!==!1&&console.warn(`${Z}: announce failed - ${Ce(lo,"")}`),Re[ie]=St+1}if(N||g&&!I.isActive||ke&&typeof ke!="number"&&"stopAnnouncing"in ke)return;typeof ke=="number"?(I.announceIntervals[ie]=ke,fe[ie]=ke):ke&&(fe[ie]=ke.nextAnnounceMs,a||(a=ke.reannounceOnDisconnect===!0));let Un=Ae[ie]??0;Ae[ie]=Un+1;let bt=fe[ie]??On,Pt=Ss[Un]??(Un===3&&typeof ke=="object"?On:void 0);ye[ie]=setTimeout(()=>{V(ve,ie)},typeof Pt=="number"?Math.min(bt,Pt):bt)};_=()=>{o&&d.forEach(async ve=>{let ie=await ve;N||o(ie,z,j,se)})},I.requeueAnnounce=()=>{ye.forEach(H),ye.length=0,C=H(C),Pe.setActive(!0),C=setTimeout(W,Gr),d.forEach(async(ve,ie)=>{let $e=await ve;$e&&!N&&(Ae[ie]=0,V($e,ie))})},b.forEach(async(ve,ie)=>{if(await ve,N)return;let $e=await d[ie];$e&&!N&&(!g||I.isActive)&&V($e,ie)})});let B=X,q=y.password??"",{compose:F}=ar(q,P,h),ne=F(u),Ee=()=>{i[P]?.[h]===Q&&(delete i[P][h],ce(i[P]).length===0&&delete i[P])},Ue=()=>{s[P]?.[h]===Me&&(delete s[P][h],ce(s[P]).length===0&&delete s[P])},Me=(z=!1)=>{N||(N=!0,B=X,Ee(),Ue(),Pe.leave(),Se(I.peerStates).forEach(([j,V])=>{V.connectedPeer&&!V.connectedPeer.isDead&&(r.owns(P,j,V.connectedPeer)||V.connectedPeer.destroy()),V.answeringPeer&&!V.answeringPeer.isDead&&V.answeringPeer.destroy(),je(V),Cn(V),V.connectedPeer=null,V.connectedPeerUnhealthySinceMs=null}),ye.forEach(H),C=H(C),b.forEach(async j=>{(await j)()}),k.destroy(),!(z||f())&&(c=!1,v()))},J={...y.maxReceiveBytes===void 0?{}:{maxReceiveBytes:y.maxReceiveBytes},...ne?{onPeerHandshake:ne}:{},...m===void 0?{}:{handshakeTimeoutMs:m},isPassive:g,onBeforeLeave:()=>{Ee(),(s[P]??(s[P]={}))[h]=Me},onHandshakeError:(z,j)=>S?.({error:j.replace(/^handshake failed: /,""),appId:P,peerId:z,roomId:h})};i[P]??(i[P]={});let Q=Lr(z=>B=z,z=>{if(N)return;let j=I.peerStates[z];j?.connectedPeer&&ut(j,j.connectedPeer),W(),M()},()=>Me(!1),J),Pe=r.registerRoom(P,h,U,{active:!g||I.isActive,onPeer:(z,j,V)=>{let ve=dn(I.peerStates,j);Wr(ve,V),g&&!I.isActive&&(I.isActive=!0,Pe.setActive(!0),I.requeueAnnounce?I.requeueAnnounce():(C=H(C),C=setTimeout(W,Gr))),B(z,j),je(ve)},onDetach:(z,j)=>{ut(I.peerStates[z],j),W()}});return i[P][h]=Q}};var As=6e4,gt=e=>{if(!e)throw x("topic strategy missing room context");return e},un=(e,n,t,o)=>({kind:n,appId:e.appId,roomId:e.roomId,rootTopic:t,selfTopic:o}),pt=({steadyAnnounceIntervalMs:e=As,reannounceOnDisconnect:n=!0,init:t,subscribeTopic:o,publishTopic:i,unpublishTopic:s})=>yt({init:t,subscribe:async(r,f,c,d,v,y)=>{let h=gt(y),R=(E,U)=>{i(r,E,U,un(h,"signal",f,c))},P=null,S=!1,u=null,m=!1,l=E=>{S||(S=!0,E())},w=()=>(u||(u=Promise.resolve(o(r,c,(E,U)=>{m||d(E,U,R)},un(h,"self",f,c))).then(E=>{P=E,m&&l(E)})),u);h.isPassive||await w();let D=await o(r,f,async(E,U)=>{m||(h.isPassive&&Fr(U)&&await w(),m||await d(E,U,R))},un(h,"root",f,c));return()=>{m=!0,P&&l(P),D()}},announce:async(r,f,c,d,v)=>{let y=gt(v),h=await i(r,f,re({peerId:te,...d}),un(y,"announce",f,c));return typeof h=="number"||h!==void 0&&"stopAnnouncing"in h?h:{nextAnnounceMs:h?.nextAnnounceMs??e,reannounceOnDisconnect:h?.reannounceOnDisconnect??n}},...s?{deactivate:(r,f,c,d)=>{let v=gt(d);return s(r,f,un(v,"announce",f,c))}}:{}});var vt=Qn(e=>e.socket),Rs=5,Xr="x",Yr="EVENT",{secretKey:Es,publicKey:Ms}=Fn.keygen(),Ds=Oe(Ms),ht={},Zr=250,Je=6e4,Bs=9e5,kt=5333,mn=new WeakMap,xn=vt.scoped(),wt=new WeakSet,Cs=e=>{let n=mn.get(e),t=Math.min(n?.delayMs?Math.max(Je,n.delayMs*2):Je,Bs);return mn.set(e,{delayMs:t,untilMs:Date.now()+t}),t},yn=e=>{let n=mn.get(e);if(!n)return 0;let t=n.untilMs-Date.now();return t>0?t:0},Ln=e=>({nextAnnounceMs:e}),Os={stopAnnouncing:!0},Ls=e=>wt.has(e)?!1:(wt.add(e),mn.delete(e),e.close?.(),!0),Qr=()=>Math.floor(Date.now()/1e3),eo=e=>ht[e]??(ht[e]=vn(e,1e4)+2e4),xs=async(e,n)=>{let t={kind:eo(e),tags:[[Xr,e]],created_at:Qr(),content:n,pubkey:Ds},o=await Ke("SHA-256",re([0,t.pubkey,t.created_at,t.kind,t.tags,t.content]));return re([Yr,{...t,id:Oe(o),sig:Oe(await Fn.signAsync(o,Es))}])};var me={},no=e=>{e.flushWaiters.forEach(n=>n()),e.flushWaiters.clear()},Us=(e,n,t)=>{var i;let o=me[i=e.url]??(me[i]={subIds:[],topics:new Map,updateTimer:null,flushWaiters:new Set,retryTimer:null,retryMs:kt,pendingEose:new Set,requestedAt:0});o.topics.set(n,t),to(e,o)},Hs=(e,n)=>{let t=me[e.url];t&&(t.topics.delete(n),delete xn.forRelay(e)[n],t.topics.size===0?(t.retryTimer!==null&&clearTimeout(t.retryTimer),t.updateTimer!==null&&(clearTimeout(t.updateTimer),t.updateTimer=null),no(t),t.subIds.forEach(o=>e.send(re(["CLOSE",o]))),delete me[e.url]):to(e,t))},to=(e,n)=>{n.updateTimer===null&&(n.updateTimer=setTimeout(()=>{n.updateTimer=null;try{ro(e)}finally{no(n)}},0))},Is=e=>{let n=me[e.url];return!n||n.updateTimer===null?Promise.resolve():new Promise(t=>n.flushWaiters.add(t))},ro=e=>{let n=me[e.url];if(!n||n.topics.size===0)return;let t=[...n.topics.keys()],o=[],i=Qr();for(let s=0;s<t.length;s+=Zr)o.push(t.slice(s,s+Zr));for(;n.subIds.length>o.length;){let s=n.subIds.pop();s&&e.send(re(["CLOSE",s]))}n.pendingEose.clear(),n.requestedAt=Date.now(),o.forEach((s,r)=>{var c;let f=(c=n.subIds)[r]??(c[r]=de(64));n.pendingEose.add(f),e.send(re(["REQ",f,{kinds:[...new Set(s.map(eo))],since:i,"#x":s}]))})},oo=e=>{let n=me[e.url];if(n&&n.topics.size>0&&!e.isClosed){if(yn(e)>0){ao(e,!0);return}n.retryTimer!==null&&(clearTimeout(n.retryTimer),n.retryTimer=null),ro(e),so(e)}},so=e=>{Object.entries(xn.forRelay(e)).forEach(([n,t])=>{io(e,n,t,!0)})},io=async(e,n,t,o)=>{if(wt.has(e)||e.isClosed)return o?Os:void 0;let i=yn(e);if(i>0||e.socket.readyState!==1)return o?Ln(Math.max(Je,i)):void 0;let s=await xs(n,o?re({...Te(t),nonce:de(8)}):t);if(o&&!me[e.url]?.topics.has(n))return Ln(Je);if(yn(e)>0||e.isClosed||e.socket.readyState!==1)return o?Ln(Je):void 0;if(e.send(s),o)return Ln(Je)},ao=(e,n)=>{let t=me[e.url];if(!t||t.retryTimer!==null&&!n)return;t.retryTimer!==null&&clearTimeout(t.retryTimer);let o=n?yn(e):t.retryMs;t.retryMs=Math.min(t.retryMs*2,Je),t.retryTimer=setTimeout(()=>{t.retryTimer=null,oo(e)},Math.max(o,kt))},co=pt({init:e=>Gn(e,qs,Rs,!0).map(n=>{let t=vt.register(n,()=>Yn(n,o=>{let[i,s,r,f]=Te(o);if(i!==Yr){let c=`${Z}: relay failure from ${t.url} - `,d=i==="CLOSED"&&typeof r=="string"?r:f,v=i==="OK"&&r===!1,y=(v||i==="CLOSED")&&d?.startsWith("rate-limited:"),h=v&&d?.startsWith("duplicate:"),R=d&&/^(blocked|restricted|auth-required|pow):/.test(d);if(i==="OK"&&r===!0&&yn(t)===0&&mn.delete(t),(v||i==="CLOSED")&&R&&!Ls(t))return;if(y)Cs(t);else if(i==="EOSE"){let P=me[t.url];P?.pendingEose.delete(s)&&P.pendingEose.size===0&&(P.retryMs=kt,P.retryTimer!==null&&(clearTimeout(P.retryTimer),P.retryTimer=null),Date.now()-P.requestedAt>=1e3&&so(t))}i==="CLOSED"&&!R&&ao(t,!!y),!h&&e.relayConfig?.warnOnRelayFailure!==!1&&(i==="NOTICE"?console.warn(c+s):(v||i==="CLOSED")&&console.warn(c+d));return}if(r&&typeof r=="object"&&"content"in r){let c=me[t.url];if(c?.subIds.includes(s)&&r.tags){let d=r.tags.find(v=>v[0]===Xr);d?.[1]&&c.topics.get(d[1])?.(d[1],r.content)}}},()=>oo(t)));return t.ready}),subscribeTopic:(e,n,t,o)=>{let i=(r,f)=>{t(r,f)};Us(e,n,i);let s=()=>{me[e.url]?.topics.get(n)===i&&Hs(e,n)};return o.kind==="root"?Is(e).then(()=>s):s},publishTopic:(e,n,t,{kind:o})=>{let i=typeof t=="string"?t:re(t);return o==="announce"&&(xn.forRelay(e)[n]=i),io(e,n,i,o==="announce")},unpublishTopic:(e,n)=>{delete xn.forRelay(e)[n]}}),Zi=vt.getSockets,qs=["0x-nostr-relay.fly.dev","bendernostur.duckdns.org:8443","cdn.satellite.earth","nos.lol","nostr.chaima.info","nostr.christiansass.de","nostr.rblb.it","nostr.red5d.dev","nostr.robosats.org","nostr.stakey.net","nostrcity-club.fly.dev","relay-dev.gulugulu.moe","relay.aarpia.com","relay.agentry.com","relay.bitmacro.cloud","relay.bullishbounty.com","relay.degmods.com","relay.flashapp.me","relay.grigic.org","relay.hackshed.dev","relay.kaleidoswap.com","relay.layer.systems","relay.nostr.blockhenge.com","relay.nostr.dev.br","relay.nostrmap.net","relay.novospes.com","relay.piazza.today","relay.routstr.com","testr.nymble.world"].map(e=>"wss://"+e);window.Trystero={joinRoom:co,selfId:te};})();
+/*! Bundled license information:
+
+@noble/secp256k1/index.js:
+  (*! noble-secp256k1 - MIT License (c) 2019 Paul Miller (paulmillr.com) *)
+*/
+
+</script>
+<script>
+{
+"use strict";
+// ================= ENGINE =================
+const F=0,SPY=1,SCOUT=2,MINER=3,B=11;
+const INIT={10:1,9:1,8:2,7:3,6:4,5:4,4:4,3:5,2:8,1:1,11:6,0:1};
+const RANKS=[10,9,8,7,6,5,4,3,2,1,11,0];
+const NAMES={10:'Feldmarschall',9:'General',8:'Oberst',7:'Major',6:'Hauptmann',5:'Leutnant',4:'Feldwebel',3:'Mineur',2:'Aufklärer',1:'Spion',11:'Bombe',0:'Fahne'};
+const ABBR={10:'Mar',9:'Gen',8:'Obe',7:'Maj',6:'Hpt',5:'Ltn',4:'Fw',3:'Min',2:'Aufkl',1:'Spion',11:'Bombe',0:'Fahne'};
+const SHORT={10:'10',9:'9',8:'8',7:'7',6:'6',5:'5',4:'4',3:'3',2:'2',1:'1',11:'💣',0:'⚑'};
+const C2R={X:10,'9':9,'8':8,'7':7,'6':6,'5':5,'4':4,'3':3,'2':2,S:1,B:11,F:0};
+const R2C={10:'X',9:'9',8:'8',7:'7',6:'6',5:'5',4:'4',3:'3',2:'2',1:'S',11:'B',0:'F'};
+const VAL={0:1000,1:80,2:12,3:32,4:20,5:30,6:45,7:70,8:110,9:180,10:300,11:22};
+const LAKE=new Set([42,43,46,47,52,53,56,57]);
+const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
+const isMovable=r=>r!==B&&r!==F;
+const other=s=>s==='b'?'r':'b';
+const rowOf=i=>Math.floor(i/10);
+const mdist=(a,b)=>Math.abs(rowOf(a)-rowOf(b))+Math.abs(a%10-b%10);
+const NB=[...Array(100)].map((_,i)=>{const r=rowOf(i),c=i%10,o=[];if(r>0)o.push(i-10);if(r<9)o.push(i+10);if(c>0)o.push(i-1);if(c<9)o.push(i+1);return o.filter(j=>!LAKE.has(j));});
+const rnd=Math.random;
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+const gauss=()=>{let u=0,v=0;while(!u)u=rnd();while(!v)v=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
+
+function fight(a,d){if(d===F)return'att';if(d===B)return a===MINER?'att':'def';if(a===SPY&&d===10)return'att';if(a===d)return'tie';return a>d?'att':'def';}
+function cleanCode(s){return String(s||'').toUpperCase().replace(/[^X98765432SBF]/g,'');}
+function validCode(code){if(typeof code!=='string'||code.length!==40)return false;const cnt={};for(const ch of code){if(!(ch in C2R))return false;const r=C2R[ch];cnt[r]=(cnt[r]||0)+1;}return RANKS.every(r=>cnt[r]===INIT[r]);}
+
+function newGame(pCode,aCode){
+  const board=Array(100).fill(null);let id=0;
+  for(let k=0;k<40;k++){const rr=Math.floor(k/10),c=k%10;
+    board[(6+rr)*10+c]={id:id++,side:'b',rank:C2R[pCode[k]],moved:false,revealed:false,scoutMoved:false};
+    board[(3-rr)*10+c]={id:id++,side:'r',rank:C2R[aCode[k]],moved:false,revealed:false,scoutMoved:false};}
+  return{board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};
+}
+function legalMoves(st,side){
+  const out=[],b=st.board,h=st.hist[side];let ban=null;
+  if(h.length>=3){const m1=h[h.length-3],m2=h[h.length-2],m3=h[h.length-1];
+    if(m1.id===m2.id&&m2.id===m3.id&&m2.from===m1.to&&m2.to===m1.from&&m3.from===m1.from&&m3.to===m1.to)ban={id:m3.id,from:m3.to,to:m3.from};}
+  for(let i=0;i<100;i++){const p=b[i];if(!p||p.side!==side||!isMovable(p.rank))continue;
+    const r0=rowOf(i),c0=i%10;
+    for(const[dr,dc]of DIRS){let r=r0+dr,c=c0+dc;
+      while(r>=0&&r<10&&c>=0&&c<10){const j=r*10+c;if(LAKE.has(j))break;const q=b[j];
+        if(q){if(q.side!==side)out.push({from:i,to:j});break;}
+        out.push({from:i,to:j});if(p.rank!==SCOUT)break;r+=dr;c+=dc;}}}
+  if(ban)return out.filter(m=>!(b[m.from].id===ban.id&&m.from===ban.from&&m.to===ban.to));
+  return out;
+}
+function applyMove(st,mv){
+  const b=st.board,p=b[mv.from],q=b[mv.to],side=p.side;
+  const res={from:mv.from,to:mv.to,side,piece:p,target:q,outcome:null};
+  p.moved=true;if(mdist(mv.from,mv.to)>1){p.scoutMoved=true;p.revealed=true;}
+  const h=st.hist[side];h.push({id:p.id,from:mv.from,to:mv.to});if(h.length>8)h.shift();
+  if(!q){b[mv.to]=p;b[mv.from]=null;st.noCap++;}
+  else{const o=fight(p.rank,q.rank);res.outcome=o;p.revealed=true;q.revealed=true;st.noCap=0;
+    if(o==='att'){b[mv.to]=p;b[mv.from]=null;st.captured[q.side].push(q.rank);if(q.rank===F){st.over=true;st.winner=side;st.reason='flag';}}
+    else if(o==='def'){b[mv.from]=null;st.captured[p.side].push(p.rank);}
+    else{b[mv.from]=null;b[mv.to]=null;st.captured[p.side].push(p.rank);st.captured[q.side].push(q.rank);}}
+  st.moves++;st.turn=other(side);
+  if(!st.over){
+    if(legalMoves(st,st.turn).length===0){st.over=true;
+      if(legalMoves(st,side).length===0){st.winner=null;st.reason='stuck';}else{st.winner=side;st.reason='nomoves';}}
+    else if(st.noCap>=300){st.over=true;st.winner=null;st.reason='draw';}}
+  return res;
+}
+
+// ================= KI =================
+const TIERS=[
+ {name:'Rekrut Rudi',av:'🪖',desc:'Zieht oft planlos, stellt zufällig auf, vergisst viel.'},
+ {name:'Gefreite Gisela',av:'🙂',desc:'Erkennt einfache Schläge, übersieht aber Gefahren.'},
+ {name:'Feldwebel Fritz',av:'😤',desc:'Greift gern an, schützt seine Fahne mit Bomben.'},
+ {name:'Leutnantin Lena',av:'🧐',desc:'Merkt sich aufgedeckte Figuren meistens.'},
+ {name:'Hauptmann Hugo',av:'🎖️',desc:'Blufft gelegentlich und weicht Bedrohungen aus.'},
+ {name:'Majorin Mira',av:'🦊',desc:'Deutet dein Verhalten: Wer angreift, ist vermutlich stark.'},
+ {name:'Oberst Otto',av:'🦉',desc:'Rechnet Rückschläge mit ein und rät gut, wo Bomben stehen.'},
+ {name:'Brigadierin Berta',av:'🐺',desc:'Kaum noch Fehler, vergisst fast nichts.'},
+ {name:'General Gustav',av:'🦅',desc:'Kühl kalkulierend, verbirgt seine starken Figuren.'},
+ {name:'Feldmarschallin Freya',av:'👑',desc:'Die Meisterin. Perfektes Gedächtnis, keine Patzer.'}];
+const tierOf=L=>TIERS[Math.min(9,Math.floor((L-1)/10))];
+
+function makeAI(side,level){return{side,level,mem:new Map(),hints:new Map(),tilt:0,bluff:level>=35?0.3+rnd()*0.7:0,chat:0.45+rnd()*0.45};}
+
+function aiObserve(ai,st,res){
+  const opp=other(ai.side),p=res.piece,q=res.target;let ev=null;
+  if(p.side===opp&&p.scoutMoved)ai.mem.set(p.id,p.rank);
+  if(q){if(p.side===opp)ai.mem.set(p.id,p.rank);if(q.side===opp)ai.mem.set(q.id,q.rank);
+    const o=res.outcome;let myDead=null,oppDead=null;
+    const mine=p.side===ai.side?p:q,theirs=p.side===ai.side?q:p;
+    if(o==='tie'){myDead=mine.rank;oppDead=theirs.rank;}
+    else{const winner=o==='att'?p:q;if(winner.side===ai.side)oppDead=theirs.rank;else myDead=mine.rank;}
+    if(myDead!==null&&myDead>=7&&ai.level<80)ai.tilt=3;
+    ev={myDead,oppDead,tie:o==='tie',bomb:theirs.rank===B||mine.rank===B,mine,theirs};}
+  else if(ai.level>=50&&p.side===opp){
+    for(const n of NB[res.to]){const e=st.board[n];
+      if(e&&e.side===ai.side&&e.revealed&&isMovable(e.rank)){ai.hints.set(p.id,Math.max(ai.hints.get(p.id)||0,e.rank+1));}}}
+  return ev;
+}
+function beliefs(st,ai){
+  const opp=other(ai.side),pool={...INIT};
+  for(const r of st.captured[opp])pool[r]--;
+  const bel=new Map(),unk=[];
+  for(let i=0;i<100;i++){const p=st.board[i];if(!p||p.side!==opp)continue;
+    if(ai.mem.has(p.id)){const r=ai.mem.get(p.id);pool[r]--;bel.set(p.id,[[r,1]]);}else unk.push([i,p]);}
+  for(const r of RANKS)if(pool[r]<0)pool[r]=0;
+  const movR=RANKS.filter(isMovable);let movTot=0;for(const r of movR)movTot+=pool[r];
+  const nMovedUnk=unk.filter(x=>x[1].moved).length;
+  const fMov=movTot>0?Math.max(0,movTot-nMovedUnk)/movTot:0;
+  const back=opp==='b'?9:0,back2=opp==='b'?8:1,front=opp==='b'?6:3;
+  for(const[i,p]of unk){let d=[];
+    if(p.moved){for(const r of movR)if(pool[r]>0)d.push([r,pool[r]]);}
+    else{for(const r of movR)if(pool[r]>0)d.push([r,pool[r]*fMov]);if(pool[B]>0)d.push([B,pool[B]]);if(pool[F]>0)d.push([F,pool[F]]);
+      if(ai.level>=60){const row=rowOf(i);const m=row===back?1.7:row===back2?1.3:row===front?0.5:1;
+        d=d.map(([r,w])=>[r,r===B?w*m:r===F?w*m*(row===back?1.6:1):w]);}}
+    const hint=ai.hints.get(p.id);if(hint&&ai.level>=50)d=d.map(([r,w])=>[r,isMovable(r)&&r>=hint?w*2.5:w]);
+    let s=0;for(const x of d)s+=x[1];if(s<=0){d=[[5,1]];s=1;}
+    bel.set(p.id,d.map(([r,w])=>[r,w/s]));}
+  return bel;
+}
+function threatTo(st,bel,ai,p,cell,known,skip){
+  const opp=other(ai.side);let worst=0;
+  for(const n of NB[cell]){if(n===skip)continue;const e=st.board[n];if(!e||e.side!==opp)continue;
+    const d=bel.get(e.id);if(!d)continue;let rec=null;
+    if(ai.level>=55){rec=[];for(const m of NB[cell]){const g=st.board[m];if(g&&g.side===ai.side&&g!==p&&isMovable(g.rank))rec.push(g);}}
+    let t=0;
+    for(const[r,pr]of d){if(!isMovable(r))continue;const o=fight(r,p.rank);
+      let loss=o==='att'?VAL[p.rank]:o==='tie'?VAL[p.rank]-VAL[r]:0;
+      if(o==='att'&&rec&&rec.length){let best=0;for(const g of rec)if(fight(g.rank,r)==='att')best=Math.max(best,VAL[r]*0.8);loss-=best;}
+      if(loss>0)t+=pr*loss;}
+    if(!known)t*=0.6;if(t>worst)worst=t;}
+  return worst;
+}
+function scoreMove(ai,st,bel,mv,prm,ctx){
+  const b=st.board,p=b[mv.from],q=b[mv.to],side=ai.side,opp=other(side),L=ai.level;
+  const fwd=side==='r'?1:-1,dRow=(rowOf(mv.to)-rowOf(mv.from))*fwd;let s=0;
+  if(q){const d=bel.get(q.id);let ev=0,pw=0,maxp=0;
+    for(const[r,pr]of d){maxp=Math.max(maxp,pr);const o=fight(p.rank,r);
+      if(r===F)ev+=pr*10000;else if(o==='att'){ev+=pr*VAL[r];pw+=pr;}else if(o==='def')ev-=pr*VAL[p.rank];else ev+=pr*(VAL[r]-VAL[p.rank]);}
+    s+=ev;s+=prm.infoW*(1-maxp)*(VAL[p.rank]<=35?1:0.25);
+    if(pw>0)s-=prm.dW*pw*threatTo(st,bel,ai,p,mv.to,true,mv.from)*0.8;
+    if(ctx.myFlag>=0&&mdist(mv.to,ctx.myFlag)<=3)s+=35;
+    if(mv.to===ctx.flagGuess)s+=20;
+  }else{
+    const known=p.revealed;
+    s+=prm.dW*(threatTo(st,bel,ai,p,mv.from,known,-1)-threatTo(st,bel,ai,p,mv.to,known||mdist(mv.from,mv.to)>1,mv.from));
+    s+=dRow*(p.rank<=7?1.0:0.4);
+    let op=0;for(const n of NB[mv.to]){const e=b[n];if(e&&e.side===opp){const d=bel.get(e.id);let g=0;
+      for(const[r,pr]of d){if(r===F)g+=pr*200;else if(fight(p.rank,r)==='att')g+=pr*VAL[r];}op=Math.max(op,g);}}
+    s+=0.2*op*prm.dW;
+    let att=0;
+    for(const i of ctx.oppPieces){const e=b[i],d=bel.get(e.id),dd=mdist(mv.from,i)-mdist(mv.to,i);if(!dd)continue;
+      if(d.length===1){const r=d[0][0];if(r!==B&&fight(p.rank,r)==='att')att=Math.max(att,dd*VAL[r]*0.05*(L>=20?1:0.3));}
+      if(ctx.myFlag>=0&&e.moved&&mdist(i,ctx.myFlag)<=3){let pb=0;for(const[r,pr]of d)if(fight(p.rank,r)==='att')pb+=pr;if(pb>0.5)att=Math.max(att,dd*12);}
+      if(i===ctx.flagGuess&&ctx.late)att=Math.max(att,dd*(p.rank===MINER?10:5));}
+    s+=att;
+    if(!p.moved&&p.rank>=8&&L>=40)s-=4;
+    const h=st.hist[side],last=h[h.length-1];if(last&&last.id===p.id&&last.to===mv.from&&last.from===mv.to)s-=8;
+    if(ai.bluff>0.3&&!p.revealed&&p.rank<=5){for(const i of ctx.oppPieces){const d=bel.get(b[i].id);
+      if(d.length===1&&isMovable(d[0][0])&&d[0][0]>p.rank&&d[0][0]<=8){const dd=mdist(mv.from,i)-mdist(mv.to,i);if(dd>0)s+=ai.bluff*5*dd;}}}
+  }
+  return s;
+}
+function aiChoose(ai,st){
+  const L=ai.level,side=ai.side,opp=other(side),b=st.board;
+  const moves=legalMoves(st,side);if(!moves.length)return null;
+  const fp=L>=75?0:0.05*(1-L/75);for(const k of[...ai.mem.keys()])if(rnd()<fp)ai.mem.delete(k);
+  const t=L/100;
+  const prm={blunder:0.4*Math.pow(1-t,3),noise:(70*Math.pow(1-t,2)+1.5)*(1+ai.tilt*0.6),dW:0.1+0.9*t,infoW:3+17*t};
+  if(ai.tilt>0)ai.tilt--;
+  if(rnd()<prm.blunder)return{mv:moves[Math.floor(rnd()*moves.length)],kind:'blunder',close:false,alt:null};
+  const bel=beliefs(st,ai);let myFlag=-1;const oppPieces=[];let oppMov=0;
+  for(let i=0;i<100;i++){const p=b[i];if(!p)continue;if(p.side===side&&p.rank===F)myFlag=i;
+    if(p.side===opp){oppPieces.push(i);const d=bel.get(p.id);if(p.moved||d.some(([r,pr])=>isMovable(r)&&pr>0.5))oppMov++;}}
+  const late=oppMov<=3||st.moves>350;let flagGuess=-1,fg=0;
+  if(late||L>=70)for(const i of oppPieces){const x=bel.get(b[i].id).find(y=>y[0]===F);if(x&&x[1]>fg){fg=x[1];flagGuess=i;}}
+  const ctx={myFlag,oppPieces,late,flagGuess};
+  const sc=moves.map(mv=>({mv,s:scoreMove(ai,st,bel,mv,prm,ctx)+gauss()*prm.noise}));
+  sc.sort((a,c)=>c.s-a.s);
+  return{mv:sc[0].mv,kind:'normal',close:sc.length>1&&sc[0].s-sc[1].s<5,alt:sc.length>1?sc[1].mv:null};
+}
+function genSetup(L){
+  const g=Array(40).fill(null),t=L/100;
+  const pieces=[];for(const r of RANKS)for(let k=0;k<INIT[r];k++)pieces.push(r);
+  if(L<8){shuffle(pieces);return pieces.map(r=>R2C[r]).join('');}
+  const nb4=k=>{const r=Math.floor(k/10),c=k%10,o=[];if(c>0)o.push(k-1);if(c<9)o.push(k+1);if(r>0)o.push(k-10);if(r<3)o.push(k+10);return o;};
+  const pick=wf=>{let tot=0;const cs=[];for(let k=0;k<40;k++)if(g[k]===null){const w=Math.max(0.0001,wf(k));cs.push([k,w]);tot+=w;}
+    let x=rnd()*tot;for(const[k,w]of cs){x-=w;if(x<=0)return k;}return cs[cs.length-1][0];};
+  const temp=0.4+t*1.4;const pw=w=>Math.pow(w,temp);
+  const fc=rnd()<0.5?(rnd()<0.5?0:9):1+Math.floor(rnd()*8);
+  const fk=(L<25&&rnd()<0.4?2:3)*10+fc;g[fk]=F;
+  let bombs=6;const nfb=L<20?1:L<40?2:4;
+  for(const k of shuffle(nb4(fk)).slice(0,nfb)){g[k]=B;bombs--;}
+  while(bombs>0){const k=pick(k=>pw([0.25,1,2,2.5][Math.floor(k/10)]));g[k]=B;bombs--;}
+  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.3,1,3,3],2:[4,2,1,.5],1:[.5,2,2,1]};
+  const order=[10,9,1,8,8,3,3,3,3,3,2,2,2,2,2,2,2,2,7,7,7,6,6,6,6,5,5,5,5,4,4,4,4];
+  let gen=-1;
+  for(const r of order){const k=pick(k=>{let w=pw(pref[r][Math.floor(k/10)]);
+      if(r===1&&gen>=0&&nb4(gen).includes(k))w*=4;
+      if(r===2&&Math.floor(k/10)===0&&[0,1,4,5,8,9].includes(k%10))w*=1.5;return w;});
+    g[k]=r;if(r===9)gen=k;}
+  if(rnd()<0.5)for(let rr=0;rr<4;rr++){const row=g.slice(rr*10,rr*10+10).reverse();for(let c=0;c<10;c++)g[rr*10+c]=row[c];}
+  return g.map(r=>R2C[r]).join('');
+}
+const PRESETS=[
+ {name:'Eckfestung (Fahne links hinten)',code:'262B527262'+'4X3789S456'+'B453287236'+'FB3B54B3B2'},
+ {name:'Mittelbunker (Fahne Mitte)',code:'2526226252'+'74X3BB9347'+'86S3BB3768'+'254BFB3452'},
+ {name:'Bluff-Ecke (Fahne rechts, Köder links)',code:'26325262B2'+'5927SX4786'+'B4B328537B'+'436253B4BF'},
+ {name:'Blitzangriff (starke Front)',code:'9262X26B72'+'5384S74352'+'6B2382B746'+'BFB53243B5'}];
+globalThis.__engine={newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
+
+// ================= UI =================
+if(typeof document!=='undefined'){
+const $=id=>document.getElementById(id);
+const mem={};
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?(k in mem?mem[k]:d):JSON.parse(v);}catch(e){return k in mem?mem[k]:d;}},
+  set(k,v){mem[k]=v;try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const LINES={
+ start:{low:['Äh… wo war nochmal vorne?','Ich hab das gestern erst gelernt!','Viel Glück! Ich brauch es mehr als du.'],high:['Möge die bessere Aufstellung gewinnen.','Ich bin bereit. Du auch?','Zeig mal, was du kannst.']},
+ win:{low:['Oh! Das hat geklappt?!','Hehe, Glück gehabt.','Juhu!'],high:['Wie erwartet.','Notiert.','Genau da hatte ich ihn vermutet.','Danke für die Information.']},
+ loss:{low:['Mist!','Autsch.','Das war so nicht geplant…'],high:['Ein kalkuliertes Opfer.','Interessant…','Das merke ich mir.']},
+ bigloss:{low:['NEIN! Nicht der!','Das tut weh…','Okay, ich brauch kurz.'],high:['Das… war ärgerlich.','Gut gespielt. Das wird sich rächen.','Ein harter Schlag.']},
+ tie:{low:['Beide weg? Okay…','Unentschieden, auch gut.'],high:['Ein fairer Tausch.','Patt. Das kostet uns beide.']},
+ bomb:{low:['BUMM! 😄','Hab ich da eine Bombe hingestellt?'],high:['Meine Bomben stehen nicht zufällig da.','Boom.']},
+ think:{low:['Hmm…','Moment…','Ene, mene, muh…'],high:['Interessant…','Ich sehe, was du vorhast.','Hm.']},
+ victory:{low:['Ich hab gewonnen?! Echt jetzt?','Wow, ich bin selbst überrascht!'],high:['Deine Fahne gehört mir.','Gut gespielt – aber nicht gut genug.']},
+ defeat:{low:['Gut gemacht! Ich hab viel gelernt.','Na gut, du warst besser.'],high:['Respekt. Das hatte ich nicht kommen sehen.','Glückwunsch. Nächste Stufe?']}};
+
+let kind='ai',me='b',hide=new Set();
+let mode='setup',setup=Array(40).fill(null),selType=10,swapSel=-1,st=null,ai=null,sel=-1,targets=[],lastMove=null,busy=false;
+let unlocked=store.get('stratego.unlocked',1),level=Math.min(store.get('stratego.level',1),unlocked),giveUpArmed=false,bubbleT=0;
+const op=()=>other(me);
+const flip=()=>me==='r';
+const vIdx=i=>flip()?99-i:i;               // kanonisch <-> Ansicht (symmetrisch)
+const setupCount=r=>INIT[r]-setup.filter(x=>x===r).length;
+const loadCode=c=>{setup=[...c].map(ch=>C2R[ch]);swapSel=-1;selType=null;};
+const myCode=()=>setup.map(r=>R2C[r]).join('');
+
+function pieceHTML(p,show){
+  const col=p.side===me?'b':'r';
+  if(!show||p.rank==null)return`<div class="pc ${col} back"></div>`;
+  return`<div class="pc ${col}" title="${NAMES[p.rank]}"><span class="rk">${SHORT[p.rank]}</span><span class="nm">${ABBR[p.rank]}</span></div>`;
+}
+const visible=p=>p.side===me||mode==='over'||!!p.show;
+function render(){
+  let h='';
+  for(let v=0;v<100;v++){const i=vIdx(v),r=rowOf(v),c=v%10;let cls='cell'+(LAKE.has(i)?' lake':''),inner='';
+    if(mode==='setup'){if(r>=6){cls+=' zone';const k=(r-6)*10+c,s=setup[k];if(s!==null)inner=pieceHTML({side:me,rank:s},true);if(swapSel===k)cls+=' sel';}
+      else if(r<=3)inner='<div class="pc r back"></div>';}
+    else{const p=hide.has(i)?null:st.board[i];if(p)inner=pieceHTML(p,visible(p));
+      if(i===sel)cls+=' sel';if(targets.includes(i))cls+=st.board[i]?' tgtA':' tgt';
+      if(lastMove&&(i===lastMove.from||i===lastMove.to))cls+=' last';
+      if(kind==='tut'&&tutHi.includes(i))cls+=' hint';}
+    h+=`<div class="${cls}" data-i="${i}" data-v="${v}">${inner}</div>`;}
+  $('board').innerHTML=h;
+}
+function renderPalette(){
+  $('pal').innerHTML=RANKS.map(r=>{const n=setupCount(r);return`<button data-r="${r}" class="${selType===r?'on':''}${n===0?' done':''}" title="${NAMES[r]}"><b>${SHORT[r]}</b>${ABBR[r]}<span>×${n}</span></button>`;}).join('');
+  renderStartBtn();
+}
+function renderLevel(){
+  const free=$('freeLvl').checked,max=free?100:unlocked;
+  $('lvl').max=max;if(level>max)level=max;$('lvl').value=level;$('lvlnum').textContent=level;
+  const t=tierOf(level);$('lvlname').textContent=`Stufe ${level} – ${t.name}`;$('lvldesc').textContent=t.desc;
+  if(kind==='ai'){$('aiav').textContent=t.av;$('ainame').textContent=t.name;$('ailvl').textContent=`Stufe ${level} von 100`;}
+  $('unlk').textContent=kind==='ai'?`Freigeschaltet: Stufe ${unlocked} von 100`:'';store.set('stratego.level',level);
+}
+function renderSaved(){
+  const s=store.get('stratego.setups',{}),names=Object.keys(s);
+  $('savedSel').innerHTML=names.length?names.map(n=>`<option>${esc(n)}</option>`).join(''):'<option value="">– noch keine gespeichert –</option>';
+}
+function renderInfo(){
+  const lostO={},lostM={};for(const r of st.captured[op()])lostO[r]=(lostO[r]||0)+1;for(const r of st.captured[me])lostM[r]=(lostM[r]||0)+1;
+  const pips=(n,lost,col,rev)=>{let a=[];for(let k=0;k<n;k++)a.push(`<i class="pip ${k<n-lost?col:'x'}"></i>`);if(rev)a.reverse();return`<span class="pips">${a.join('')}</span>`;};
+  const cnt=n=>`<span class="cnt${n?'':' z'}">${n?'−'+n:'0'}</span>`;
+  let tm=0,to=0,h='<tr><th style="text-align:right">Du</th><th>Rang</th><th style="text-align:left">Gegner</th></tr>';
+  for(const r of RANKS){const m=lostM[r]||0,o=lostO[r]||0;tm+=m;to+=o;
+    h+=`<tr><td class="me">${pips(INIT[r],m,'b',true)} ${cnt(m)}</td><td class="rk"><b>${SHORT[r]}</b> <span>${ABBR[r]}</span></td><td class="op">${cnt(o)} ${pips(INIT[r],o,'r')}</td></tr>`;}
+  h+=`<tr class="sum"><td class="me">${tm} gefallen</td><td class="rk">gesamt</td><td class="op">${to} gefallen</td></tr>`;
+  $('fallen').innerHTML=h;
+}
+function setStatus(t){$('status').textContent=t;}
+function bubble(text){const b=$('bubble');b.textContent=text;b.classList.add('on');clearTimeout(bubbleT);bubbleT=setTimeout(()=>b.classList.remove('on'),3000);}
+function say(k,force){
+  if(kind!=='ai'||!ai)return;
+  const pool=LINES[k][ai.level<40?'low':'high'];
+  if(!force&&rnd()>ai.chat)return;bubble(pool[Math.floor(rnd()*pool.length)]);
+}
+function addLog(t){const d=document.createElement('div');d.textContent=t;$('log').prepend(d);while($('log').children.length>80)$('log').lastChild.remove();}
+const who=s=>s===me?'Dein':'Gegn.';
+const rk=r=>r===B?'Bombe':r===F?'Fahne':r===SPY?'Spion (1)':`${NAMES[r]} (${r})`;
+function fightText(res){
+  const a=res.piece,d=res.target,o=res.outcome;
+  if(d.rank===F)return`${who(a.side)} ${rk(a.rank)} erobert die Fahne!`;
+  if(d.rank===B)return o==='att'?`${who(a.side)} Mineur (3) entschärft eine Bombe.`:`💥 ${who(a.side)} ${rk(a.rank)} läuft in eine Bombe.`;
+  if(o==='tie')return`${who(a.side)} ${rk(a.rank)} gegen ${rk(d.rank)} – beide fallen.`;
+  if(a.rank===SPY&&d.rank===10)return`${who(a.side)} Spion (1) schaltet den Feldmarschall (10) aus!`;
+  return o==='att'?`${who(a.side)} ${rk(a.rank)} schlägt ${rk(d.rank)}.`:`${who(a.side)} ${rk(a.rank)} scheitert an ${rk(d.rank)}.`;
+}
+// ---------- Animationen ----------
+let SPD=1,anims=[],skip=false;
+const T=s=>`translate(${s.x}px,${s.y}px) perspective(500px) rotateY(${s.ry||0}deg) rotate(${s.r||0}deg) scale(${s.s||1})`;
+function cellBox(i){const c=$('board').children[vIdx(i)];return{x:c.offsetLeft,y:c.offsetTop,w:c.offsetWidth,h:c.offsetHeight};}
+function mk(i,html){const b=cellBox(i),d=document.createElement('div');d.className='fxp';
+  d.style.cssText=`left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;d.innerHTML=html;$('fx').appendChild(d);return d;}
+function an(el,kf,ms,e){const a=el.animate(kf,{duration:skip||!SPD?1:ms*SPD,fill:'forwards',easing:e||'ease-in-out'});anims.push(a);return a.finished.catch(()=>{});}
+function go(el,s,to,ms,e){const f=T(s);Object.assign(s,to);return an(el,[{transform:f},{transform:T(s)}],ms,e);}
+function burst(x,y,big){
+  const fx=$('fx'),b=document.createElement('div');b.className='burst'+(big?' big':'');b.style.left=x+'px';b.style.top=y+'px';fx.appendChild(b);
+  an(b,[{transform:'scale(.2)',opacity:1},{transform:'scale(1.6)',opacity:.9,offset:.4},{transform:'scale(2.2)',opacity:0}],big?650:420,'ease-out');
+  const n=big?14:8;
+  for(let k=0;k<n;k++){const s=document.createElement('div');s.className='spark';s.style.left=x+'px';s.style.top=y+'px';fx.appendChild(s);
+    const a=k/n*Math.PI*2+rnd()*.4,d=(big?70:38)+rnd()*30;
+    an(s,[{transform:'translate(0,0)',opacity:1},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px) scale(.3)`,opacity:0}],big?700:450,'ease-out');}
+}
+function flyAway(el,s,dx,dy,cw,ms){
+  const sx=s.x,sy=s.y,spin=(dx>=0?1:-1)*(560+rnd()*240);
+  const k=[{transform:T(s),opacity:1}];
+  k.push({transform:T({...s,x:sx+dx*cw*2,y:sy+dy*cw*2-cw*1.8,r:spin*.5,s:.85}),opacity:1,offset:.45});
+  k.push({transform:T({...s,x:sx+dx*cw*4.2,y:sy+dy*cw*4.2-cw*.6,r:spin,s:.45}),opacity:0});
+  return an(el,k,ms,'cubic-bezier(.25,.6,.45,1)');
+}
+function bob(el,s,amp,ms){const b=s.y;return an(el,[{transform:T(s)},{transform:T({...s,y:b-amp})},{transform:T(s)},{transform:T({...s,y:b+amp*.5})},{transform:T(s)}],ms);}
+async function slide(res){
+  skip=false;anims=[];const a=cellBox(res.from),b=cellBox(res.to);
+  const el=mk(res.from,pieceHTML(res.piece,visible(res.piece))),s={x:0,y:0};
+  await go(el,s,{x:b.x-a.x,y:b.y-a.y},Math.min(380,140+mdist(res.from,res.to)*45),'ease-out');
+  $('fx').innerHTML='';
+}
+async function animateFight(res,aShow,dShow){
+  skip=false;anims=[];const fx=$('fx');fx.classList.add('on');
+  fx.onclick=()=>{skip=true;anims.forEach(a=>{try{a.finish();}catch(e){}});};
+  const A=res.piece,D=res.target,o=res.outcome;
+  const ba=cellBox(res.from),bd=cellBox(res.to),cw=bd.w;
+  const dx=bd.x-ba.x,dy=bd.y-ba.y,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len;
+  const ea=mk(res.from,pieceHTML(A,aShow)),ed=mk(res.to,pieceHTML(D,dShow));
+  const sa={x:0,y:0,s:1},sd={x:0,y:0,s:1};
+  await go(ea,sa,{x:dx-ux*cw*1.08,y:dy-uy*cw*1.08},Math.min(520,200+len*.8),'ease-out');
+  ea.classList.add('lift');ed.classList.add('lift');
+  await Promise.all([go(ea,sa,{x:sa.x-ux*cw*.1,y:sa.y-uy*cw*.1-cw*.3,s:1.22},300,'ease-out'),go(ed,sd,{x:ux*cw*.1,y:uy*cw*.1-cw*.3,s:1.22},300,'ease-out')]);
+  const flipP=async(el,s,p,delay)=>{if(delay&&!skip&&SPD)await sleep(delay*SPD);
+    await go(el,s,{ry:90},170,'ease-in');el.innerHTML=pieceHTML(p,true);el.firstChild.classList.add('glow');s.ry=-90;await go(el,s,{ry:0},200,'ease-out');};
+  await Promise.all([flipP(ea,sa,A,0),flipP(ed,sd,D,120)]);
+  const cap=document.createElement('div');cap.className='cap';cap.textContent=fightText(res);fx.appendChild(cap);
+  an(cap,[{opacity:0,transform:'translateX(-50%) translateY(8px)'},{opacity:1,transform:'translateX(-50%) translateY(0)'}],220,'ease-out');
+  await Promise.all([bob(ea,sa,7,620),bob(ed,sd,7,700)]);
+  const cx=bd.x+cw/2-ux*cw*.55,cy=bd.y+cw/2-uy*cw*.55-cw*.3;
+  if(o==='tie'){
+    await Promise.all([go(ea,sa,{x:sa.x-ux*cw*.2,y:sa.y-uy*cw*.2},140,'ease-out'),go(ed,sd,{x:sd.x+ux*cw*.2,y:sd.y+uy*cw*.2},140,'ease-out')]);
+    await Promise.all([go(ea,sa,{x:dx-ux*cw*.8,y:dy-uy*cw*.8-cw*.3},110,'ease-in'),go(ed,sd,{x:-ux*cw*.3,y:-uy*cw*.3-cw*.3},110,'ease-in')]);
+    burst(cx,cy,false);
+    await Promise.all([flyAway(ea,sa,-ux-uy*.4,-uy+ux*.4,cw,800),flyAway(ed,sd,ux+uy*.4,uy-ux*.4,cw,800)]);
+  }else{
+    const attWins=o==='att',we=attWins?ea:ed,ws=attWins?sa:sd,le=attWins?ed:ea,ls=attWins?sd:sa;
+    const kx=attWins?ux:-ux,ky=attWins?uy:-uy,land=attWins?{x:dx,y:dy}:{x:0,y:0};
+    if(!attWins&&D.rank===B){
+      await go(we,ws,{s:1.6},180,'ease-in');burst(bd.x+cw/2,bd.y+cw/2-cw*.3,true);
+      await Promise.all([flyAway(le,ls,kx,ky,cw,850),go(we,ws,{x:0,y:0,s:1},420,'ease-out')]);
+    }else{
+      await go(we,ws,{x:ws.x-kx*cw*.2,y:ws.y-ky*cw*.2,r:-(kx||1)*10},170,'ease-out');
+      await go(we,ws,{x:ls.x-kx*cw*.55,y:ls.y-ky*cw*.55,r:(kx||1)*8},110,'ease-in');
+      const lb=attWins?bd:ba;burst(lb.x+cw/2+ls.x-kx*cw*.45,lb.y+cw/2+ls.y-ky*cw*.45,D.rank===F);
+      await Promise.all([flyAway(le,ls,kx,ky,cw,820),go(we,ws,{...land,s:1,r:0},420,'ease-in-out')]);
+    }
+    we.classList.remove('lift');
+  }
+  an(cap,[{opacity:1},{opacity:0}],250);
+  if(!skip&&SPD)await sleep(250*SPD);
+  fx.classList.remove('on');fx.onclick=null;fx.innerHTML='';
+}
+function reactTo(ev){
+  if(!ev)return;
+  if(ev.bomb&&ev.mine.rank===B&&ev.oppDead!==null)say('bomb');
+  else if(ev.tie)say('tie');
+  else if(ev.myDead!==null)say(ev.myDead>=7?'bigloss':'loss',ev.myDead>=8);
+  else if(ev.oppDead!==null)say('win');
+}
+// Führt einen Zug aus (Ränge der Figuren müssen bekannt sein) und animiert ihn
+async function doMove(mv){
+  const A0=st.board[mv.from],D0=st.board[mv.to];
+  const aShow=visible(A0),dShow=!!D0&&visible(D0);
+  const res=applyMove(st,mv);lastMove={from:mv.from,to:mv.to};
+  const ev=kind==='ai'?aiObserve(ai,st,res):null;sel=-1;targets=[];
+  if(res.target)addLog(fightText(res));else if(res.side!==me&&mdist(mv.from,mv.to)>1)addLog('Gegn. Aufklärer (2) zieht weit.');
+  hide=new Set(res.target?[mv.from,mv.to]:[mv.to]);render();renderInfo();
+  if(res.target)await animateFight(res,aShow,dShow);else await slide(res);
+  hide=new Set();render();
+  reactTo(ev);
+  return res;
+}
+
+// ================= KI-MODUS =================
+async function aiTurn(){
+  setStatus(`${tierOf(ai.level).name} denkt nach…`);
+  const c=aiChoose(ai,st);if(!c)return;
+  let t=450+rnd()*700;if(c.close)t+=500+rnd()*800;if(c.kind==='blunder')t*=0.6;if(st.board[c.mv.to])t+=300;t=Math.min(t,2600);
+  if(c.close&&rnd()<0.15)say('think',true);
+  if(c.alt&&ai.level<70&&rnd()<0.12){await sleep(t*0.5);const el=$('board').children[vIdx(c.alt.from)];if(el)el.classList.add('touch');await sleep(500);if(el)el.classList.remove('touch');t*=0.5;}
+  await sleep(t);
+  await doMove(c.mv);
+  if(st.over)endGame();else setStatus('Du bist am Zug.');
+}
+async function playerMoveAI(mv){busy=true;await doMove(mv);if(st.over)endGame();else await aiTurn();busy=false;}
+function showGameUI(title){
+  mode='play';sel=-1;targets=[];lastMove=null;busy=false;giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';
+  $('setupPanel').classList.add('hidden');$('tutPanel').classList.add('hidden');$('gamePanel').classList.remove('hidden');$('overlay').classList.add('hidden');
+  $('tabs').classList.add('hidden');$('gLvl').textContent=title;$('log').innerHTML='';
+}
+function startGame(){
+  if(setup.some(x=>x===null))return;
+  me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);
+  showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
+  render();renderInfo();say('start',true);setStatus('Du bist am Zug – wähle eine Figur.');
+}
+function overlay(title,why,extra,buttons){
+  $('overlay').innerHTML=`<div class="fbox"><h2>${title}</h2><p>${why}</p>${extra||''}<div class="row" style="justify-content:center">${buttons.map(b=>`<button id="${b[0]}"${b[2]?' class="main" style="width:auto"':''}>${b[1]}</button>`).join('')}</div></div>`;
+  $('overlay').classList.remove('hidden');
+}
+function reasonText(win,forfeit,oppForfeit){
+  if(forfeit)return'Du hast aufgegeben.';if(oppForfeit)return'Dein Gegner hat aufgegeben.';
+  if(st.reason==='flag')return win?'Du hast die gegnerische Fahne erobert.':'Deine Fahne wurde erobert.';
+  if(st.reason==='nomoves')return win?'Der Gegner kann nicht mehr ziehen.':'Du kannst nicht mehr ziehen.';
+  return'300 Züge ohne Schlag – Remis.';
+}
+function endGame(forfeit){
+  mode='over';render();
+  const win=!forfeit&&st.winner===me,draw=!forfeit&&st.winner===null;
+  if(win){unlocked=Math.max(unlocked,Math.min(100,level+1));store.set('stratego.unlocked',unlocked);}
+  if(!draw)say(win?'defeat':'victory',true);
+  const btn=[];if(win&&level<100)btn.push(['oNext',`Stufe ${level+1} starten`,1]);
+  btn.push(['oAgain','Nochmal'],['oSetup','Zur Aufstellung'],['oLook','Brett ansehen']);
+  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p>',btn);
+  setStatus(win?'Gewonnen!':draw?'Remis':'Verloren');
+  if($('oNext'))$('oNext').onclick=()=>{level++;renderLevel();startGame();};
+  $('oAgain').onclick=startGame;$('oSetup').onclick=toSetup;$('oLook').onclick=()=>$('overlay').classList.add('hidden');
+}
+function toSetup(){
+  mode='setup';me=kind==='mp'&&mp.role?mp.role:'b';sel=-1;targets=[];
+  $('overlay').classList.add('hidden');$('gamePanel').classList.add('hidden');$('tutPanel').classList.add('hidden');$('setupPanel').classList.remove('hidden');$('tabs').classList.remove('hidden');
+  if(kind==='tut')setKind('ai');
+  renderLevel();renderPalette();render();setStatus('Stelle deine Armee auf (untere vier Reihen).');
+}
+function renderStartBtn(){
+  const b=$('bStart'),full=!setup.some(x=>x===null);
+  if(kind==='mp'){b.textContent=mp.myReady?'Warte auf Gegner… (Bereit)':'Bereit';b.disabled=!full||!mp.peer||mp.myReady;}
+  else{b.textContent='Spiel starten';b.disabled=!full;}
+}
+
+// ================= MEHRSPIELER (Trystero + Metered TURN) =================
+/* TURN = Ausweich-Relay über Metered, falls keine Direktverbindung klappt
+   (Schul-/Firmennetze, manche Mobilfunkanbieter). Ein Zug sind ~150 Byte. */
+const TURN_CONFIG=[{urls:['stun:stun.relay.metered.ca:80','turn:standard.relay.metered.ca:80','turn:standard.relay.metered.ca:80?transport=tcp','turn:standard.relay.metered.ca:443','turns:standard.relay.metered.ca:443?transport=tcp'],
+  username:'e084faa1be6656e0573d15ac',credential:'U/NOr2hgyY3z41Tf'}];
+const PROTO=1;
+const mp={room:null,act:null,code:'',peer:null,role:null,oppName:'Gegner',myReady:false,oppReady:false,oppHash:null,salt:'',myHash:'',claims:new Map(),pend:new Map(),q:Promise.resolve(),oppCode:null,revealSent:false,ended:false};
+/* Transport: im Claude-Artefakt die eingebaute Raum-Funktion (claude.use("room")),
+   auf GitHub Pages Trystero/WebRTC mit Metered-TURN. Darüber eine kleine Zuverlässigkeitsschicht
+   (Nummer + Bestätigung + Nachsenden), weil Raum-Nachrichten verloren gehen können. */
+let roomNS=null,roomChecked=false,inArtifact=false;
+const net={kind:null,R:null,unsubs:[]};
+(async()=>{for(let k=0;k<40&&!(window.claude&&typeof window.claude.use==='function');k++)await sleep(100);
+  inArtifact=!!(window.claude&&typeof window.claude.use==='function');
+  if(inArtifact){try{roomNS=await window.claude.use('room');}catch(e){roomNS=null;}}
+  roomChecked=true;if(kind==='mp'&&!mp.room&&!net.R)mpStat(mpIdleText(),!roomNS&&!trysteroOk());})();
+function trysteroOk(){return !inArtifact&&typeof window.Trystero!=='undefined'&&typeof RTCPeerConnection!=='undefined';}
+function mpIdleText(){
+  if(!roomChecked)return'Verbinde mit dem Raum-Dienst …';
+  if(roomNS)return'Bereit. Erstelle einen Raum oder gib den Code deines Mitspielers ein.';
+  if(trysteroOk())return'Bereit (Direktverbindung). Erstelle einen Raum oder gib den Code deines Mitspielers ein.';
+  if(inArtifact)return'Der Raum-Dienst von Claude antwortet in dieser Ansicht nicht. Öffne das Spiel im Browser unter claude.ai (angemeldet) und lade die Seite neu.';
+  return'Mehrspieler ist in dieser Ansicht nicht verfügbar.';}
+function mpStat(t,warn){$('mpStat').textContent=t;$('mpStat').classList.toggle('warn',!!warn);const g=$('gNet');g.textContent=t;g.classList.toggle('warn',!!warn);}
+function myName(){return($('mpName').value||'').trim().slice(0,16)||'Spieler';}
+function newCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let k=0;k<5;k++)s+=a[Math.floor(rnd()*a.length)];return s;}
+function selfLabel(){if(net.kind==='room'){const p=roomNS.peers().find(x=>x.sameTab);return p?p.peer:'';}return window.Trystero?window.Trystero.selfId:'';}
+function raw(pkt,target){target=target||mp.peer;if(!target)return;
+  if(net.kind==='room')roomNS.emit('g',{c:mp.code,to:target,p:pkt}).catch(e=>{if(e&&e.code==='not_permitted')mpStat('Du darfst in diesem Artefakt nicht mitspielen: Der Besitzer muss dich mindestens als „Mitwirkende/r“ (Contributor) einladen, nicht nur zum Ansehen.',true);});
+  else if(net.kind==='trystero'&&mp.act){try{const r=mp.act.send(pkt,{target});if(r&&r.catch)r.catch(()=>{});}catch(e){}}}
+const rel={seq:0,out:new Map(),seen:new Set()};
+function send(m){if(!mp.peer)return;const s=++rel.seq,pkt={s,m};rel.out.set(s,{pkt,n:0,to:mp.peer});raw(pkt);}
+setInterval(()=>{for(const[s,o]of rel.out){if(o.to!==mp.peer||++o.n>40){rel.out.delete(s);continue;}raw(o.pkt,o.to);}},900);
+function onRaw(pkt,from){if(!pkt||typeof pkt!=='object')return;
+  if(pkt.a!=null){rel.out.delete(pkt.a);return;}
+  if(pkt.s==null)return;raw({a:pkt.s},from);
+  const key=from+':'+pkt.s;if(rel.seen.has(key))return;rel.seen.add(key);onNet(pkt.m,from);}
+function peerJoined(id){
+  if(mp.peer&&mp.peer!==id){raw({s:'full'+Date.now(),m:{t:'full'}},id);return;}
+  if(mp.peer===id)return;
+  mp.peer=id;mp.helloSent=false;rel.out.clear();mp.role=selfLabel()<id?'b':'r';
+  if(mode==='setup'){me=mp.role;render();}
+  mp.helloSent=true;send({t:'hello',v:PROTO,name:myName()});
+  if(mp.myReady)send({t:'ready',h:mp.myHash});
+  mpStat('Gegner verbunden – stellt eure Armeen auf und drückt „Bereit“.');renderStartBtn();
+}
+function peerLeft(id){
+  if(id!==mp.peer)return;mp.peer=null;mp.oppReady=false;
+  mpStat('Dein Gegner hat die Verbindung verloren. Warte im Raum, bis er zurückkommt.',true);renderStartBtn();
+  if(mode==='play'&&!mp.ended){mode='over';render();overlay('Verbindung getrennt','Dein Gegner ist nicht mehr da. Die Partie ist abgebrochen.','',[['oSetup','Zur Aufstellung',1]]);$('oSetup').onclick=toSetup;}
+}
+function mpLeave(){
+  try{mp.room&&mp.room.leave();}catch(e){}
+  try{net.unsubs.forEach(u=>u());if(net.kind==='room')roomNS.presence({code:null}).catch(()=>{});}catch(e){}
+  net.unsubs=[];net.R=null;net.kind=null;clearTimeout(mp.hintT);
+  Object.assign(mp,{room:null,act:null,peer:null,role:null,myReady:false,oppReady:false,code:''});rel.out.clear();
+  $('bLink').classList.add('hidden');$('bLeave').classList.add('hidden');mpStat(mpIdleText());renderStartBtn();}
+async function mpJoin(code){
+  code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);
+  if(!code)return mpStat('Bitte einen Raumcode eingeben.',true);
+  $('mpCode').value=code;
+  if(!roomChecked){mpStat('Verbinde mit dem Raum-Dienst …');for(let k=0;k<300&&!roomChecked;k++)await sleep(100);}
+  if(!roomNS&&!trysteroOk())return mpStat(mpIdleText(),true);
+  if(mp.room||net.R)mpLeave();
+  mp.code=code;$('mpCode').value=code;store.set('stratego.name',myName());
+  if(roomNS){
+    net.kind='room';net.R=roomNS;const known=new Set();
+    const sync=list=>{const now=new Set(list.filter(p=>!p.sameTab&&p.kind==='viewer'&&p.presence&&p.presence.app==='stratego'&&p.presence.code===code).map(p=>p.peer));
+      for(const id of now)if(!known.has(id)){known.add(id);peerJoined(id);}
+      for(const id of[...known])if(!now.has(id)){known.delete(id);peerLeft(id);}};
+    const fail=err=>mpStat('Raum-Verbindung beendet ('+((err&&err.code)||'Fehler')+'). Seite neu laden.',true);
+    net.unsubs.push(roomNS.on('g',msg=>{if(msg.sameTab)return;const d=msg.data;if(!d||typeof d!=='object'||d.c!==code||d.to!==selfLabel())return;onRaw(d.p,msg.peer);},fail));
+    net.unsubs.push(roomNS.onPeers(ch=>sync(ch.peers),fail));
+    try{await roomNS.presence({app:'stratego',v:PROTO,code});}catch(e){return mpStat('Raum konnte nicht geöffnet werden ('+((e&&e.code)||'Fehler')+').',true);}
+    sync(roomNS.peers());
+  }else{
+    try{
+      mp.room=window.Trystero.joinRoom({appId:'stratego-feldlager-v1',password:'sfl-'+code,turnConfig:TURN_CONFIG},'r-'+code,
+        {onJoinError:d=>{console.warn('join error',d);mpStat('Verbindung zum Mitspieler fehlgeschlagen – auch über den TURN-Server. Netz prüfen und neu beitreten.',true);}});
+    }catch(e){return mpStat('Raum konnte nicht betreten werden: '+e.message,true);}
+    net.kind='trystero';mp.act=mp.room.makeAction('g');
+    mp.act.onMessage=(d,info)=>onRaw(d,info&&info.peerId);
+    mp.room.onPeerJoin=peerJoined;mp.room.onPeerLeave=peerLeft;
+  }
+  $('bLink').classList.remove('hidden');$('bLeave').classList.remove('hidden');
+  mpStat(`Raum ${code} offen – warte auf deinen Mitspieler… (Code oder Link weitergeben)`);
+  clearTimeout(mp.hintT);mp.hintT=setTimeout(()=>{if((mp.room||net.R)&&!mp.peer)mpStat(net.kind==='room'?`Raum ${code} offen – noch niemand da. Dein Freund muss dieses Artefakt öffnen (du musst es mit ihm teilen) und denselben Code eingeben.`:`Raum ${code} offen – noch niemand da. Beide müssen dieselbe Spielseite öffnen und denselben Code eingeben.`);},25000);
+  try{const u=new URL(location.href);u.searchParams.set('room',code);history.replaceState(null,'',u);}catch(e){}
+}
+function onNet(d,from){
+  if(!d||typeof d!=='object')return;
+  if(from!==mp.peer){
+    if(d.t==='full'&&!mp.peer){mpStat('Dieser Raum ist schon voll (2 Spieler). Nimm einen anderen Code.',true);return;}
+    if(!mp.peer&&d.t==='hello'){mp.peer=from;mp.helloSent=false;mp.role=selfLabel()<from?'b':'r';}else return;}
+  if(d.t==='def'){const p=mp.pend.get(d.n);if(p){mp.pend.delete(d.n);p(d.r);}return;}
+  mp.q=mp.q.then(()=>handleNet(d)).catch(e=>console.error(e));
+}
+async function sha(s){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}catch(e){return'nohash';}}
+async function handleNet(d){
+  switch(d.t){
+    case'hello':mp.oppName=String(d.name||'Gegner').slice(0,16);
+      if(!mp.helloSent){mp.helloSent=true;send({t:'hello',v:PROTO,name:myName()});}
+      if(mp.myReady&&mode==='setup')send({t:'ready',h:mp.myHash});
+      if(d.v!==PROTO)mpStat('Achtung: Dein Gegner nutzt eine andere Spielversion. Beide sollten die Seite neu laden.',true);
+      else mpStat(`${mp.oppName} ist verbunden – stellt eure Armeen auf und drückt „Bereit“.`);
+      if(mode==='setup'){me=mp.role;render();}renderStartBtn();break;
+    case'full':mpStat('Dieser Raum ist schon voll (2 Spieler). Nimm einen anderen Code.',true);break;
+    case'ready':mp.oppReady=true;mp.oppHash=String(d.h||'');
+      if(mp.myReady)startMP();else mpStat(`${mp.oppName} ist bereit. Drück „Bereit“, sobald deine Aufstellung steht.`);break;
+    case'mv':await oppMove(d);break;
+    case'end':if(mode==='play'&&!mp.ended){mp.ended=true;
+      if(d.reason==='resign')endMP(true,'resign');else if(d.reason==='nomoves'){st.over=true;st.winner=me;st.reason='nomoves';endMP(true);}}break;
+    case'reveal':await checkReveal(d);break;
+  }
+}
+async function mpReady(){
+  if(setup.some(x=>x===null)||!mp.peer)return;
+  mp.salt=[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  mp.myCodeStr=myCode();mp.myHash=await sha(mp.myCodeStr+'|'+mp.salt);mp.myReady=true;
+  send({t:'ready',h:mp.myHash});renderStartBtn();
+  if(mp.oppReady)startMP();else mpStat(`Bereit! Warte auf ${mp.oppName}…`);
+}
+// Startaufstellung: eigene Figuren mit Rang, gegnerische ohne (rank:null). id = Startfeld (kanonisch)
+function startPos(side,k){const rr=Math.floor(k/10),c=k%10;return side==='b'?(6+rr)*10+c:(3-rr)*10+(9-c);}
+function startMP(){
+  me=mp.role;mp.myReady=false;mp.oppReady=false;mp.claims=new Map();mp.pend.clear();mp.oppCode=null;mp.revealSent=false;mp.ended=false;
+  const board=Array(100).fill(null);
+  for(let k=0;k<40;k++){const a=startPos(me,k),b=startPos(op(),k);
+    board[a]={id:a,side:me,rank:C2R[mp.myCodeStr[k]],moved:false,revealed:false,scoutMoved:false};
+    board[b]={id:b,side:op(),rank:null,moved:false,revealed:false,scoutMoved:false};}
+  st={board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};ai=null;
+  $('aiav').textContent='👤';$('ainame').textContent=mp.oppName;$('ailvl').textContent=`Mehrspieler · Raum ${mp.code}`;
+  showGameUI(`Gegen ${mp.oppName}`);$('gNet').classList.remove('hidden');mpStat(`Verbunden mit ${mp.oppName} · Raum ${mp.code}`);
+  render();renderInfo();mpTurnStatus();
+}
+function mpTurnStatus(){if(mode!=='play')return;setStatus(st.turn===me?'Du bist am Zug.':`${mp.oppName} ist am Zug…`);}
+function waitDef(n){return new Promise((res,rej)=>{mp.pend.set(n,res);setTimeout(()=>{if(mp.pend.has(n)){mp.pend.delete(n);rej(new Error('timeout'));}},20000);});}
+async function myMoveMP(mv){
+  busy=true;
+  mp.q=mp.q.then(async()=>{
+    const n=st.moves,p=st.board[mv.from],q=st.board[mv.to];
+    send({t:'mv',from:mv.from,to:mv.to,n,ar:q?p.rank:undefined});
+    if(q){setStatus('Kampf! Warte auf den Gegner…');
+      let r;try{r=await waitDef(n);}catch(e){setStatus('Keine Antwort vom Gegner – Verbindung prüfen.');busy=false;return;}
+      if(!(r in INIT)){setStatus('Ungültige Antwort vom Gegner.');busy=false;return;}
+      q.rank=+r;mp.claims.set(q.id,+r);}
+    await doMove(mv);afterMP();busy=false;
+  }).catch(e=>{console.error(e);busy=false;});
+}
+async function oppMove(d){
+  if(mode!=='play'||st.turn!==op()||d.n!==st.moves)return;
+  const from=+d.from,to=+d.to,p=st.board[from],q=st.board[to];
+  if(!p||p.side!==op()||(q&&q.side===op())||LAKE.has(to))return;
+  if(q){const ar=+d.ar;if(!(ar in INIT))return;p.rank=ar;mp.claims.set(p.id,ar);send({t:'def',n:d.n,r:q.rank});}
+  else if(p.rank==null&&mdist(from,to)>1){p.rank=SCOUT;mp.claims.set(p.id,SCOUT);}
+  await doMove({from,to});
+  afterMP();
+}
+function afterMP(){
+  // gegnerische Figuren, die nicht im Kampf gerade sichtbar sind, bleiben verdeckt (Rang wird intern behalten)
+  if(st.over){
+    if(st.reason==='nomoves'&&st.winner===op())send({t:'end',reason:'nomoves'});
+    mp.ended=true;endMP(st.winner===me);return;}
+  mpTurnStatus();
+}
+async function endMP(win,oppReason,iResign){
+  mode='over';
+  if(!mp.revealSent){mp.revealSent=true;send({t:'reveal',code:mp.myCodeStr,salt:mp.salt});}
+  const draw=!iResign&&!oppReason&&st.winner===null&&!win;
+  const title=win?'Sieg!':draw?'Unentschieden':'Niederlage';
+  overlay(title,reasonText(win,iResign,oppReason==='resign'),'<p class="mut" id="verify">Prüfe die Aufstellung des Gegners…</p>',[['oRe','Revanche',1],['oLook','Brett ansehen'],['oLeave','Raum verlassen']]);
+  setStatus(title);render();
+  $('oRe').onclick=()=>{toSetup();mpStat(`Revanche: Aufstellung wählen und „Bereit“ drücken. (${mp.oppName})`);};
+  $('oLook').onclick=()=>$('overlay').classList.add('hidden');
+  $('oLeave').onclick=()=>{mpLeave();toSetup();};
+  if(mp.oppCode)showVerify();
+}
+async function checkReveal(d){
+  const code=cleanCode(d.code);mp.oppCode=null;
+  let ok=validCode(code)&&(await sha(code+'|'+String(d.salt||'')))===mp.oppHash;
+  if(ok)for(const[id,r]of mp.claims){let k=-1;for(let x=0;x<40;x++)if(startPos(op(),x)===id){k=x;break;}if(k<0||C2R[code[k]]!==r){ok=false;break;}}
+  mp.oppCode={code,ok};
+  if(ok)for(let i=0;i<100;i++){const p=st.board[i];if(p&&p.side===op()){for(let x=0;x<40;x++)if(startPos(op(),x)===p.id)p.rank=C2R[code[x]];}}
+  if(mode==='over')showVerify();
+}
+function showVerify(){render();const v=$('verify');if(!v||!mp.oppCode)return;
+  v.textContent=mp.oppCode.ok?'✔ Aufstellung des Gegners geprüft: fair gespielt. Alle Figuren sind aufgedeckt.':'⚠ Die Aufstellung des Gegners passt nicht zu seinen Angaben im Spiel – hier wurde geschummelt!';
+  v.style.color=mp.oppCode.ok?'':'#e0533b';}
+
+// ================= TUTORIAL =================
+let tutStep=0,tutHi=[],tutDone=false;
+const P=(i,side,rank,show)=>[i,side,rank,show];
+const TUT=[
+ {t:'Willkommen bei Stratego',x:'<p>Zwei Armeen, je <b>40 Figuren</b>. Dein Ziel: <b>die gegnerische Fahne ⚑ erobern</b> – oder den Gegner so einkesseln, dass er keinen Zug mehr machen kann.</p><p>Du siehst nur <b>deine eigenen</b> Figuren (blau, unten). Was hinter den roten Steinen steckt, erfährst du erst im Kampf.</p>',
+  b:'full'},
+ {t:'Die Figuren',x:'<table class="tt"><tr><td>10</td><td>Feldmarschall ×1</td><td>stärkste Figur</td></tr><tr><td>9</td><td>General ×1</td><td></td></tr><tr><td>8</td><td>Oberst ×2</td><td></td></tr><tr><td>7</td><td>Major ×3</td><td></td></tr><tr><td>6</td><td>Hauptmann ×4</td><td></td></tr><tr><td>5</td><td>Leutnant ×4</td><td></td></tr><tr><td>4</td><td>Feldwebel ×4</td><td></td></tr><tr><td>3</td><td>Mineur ×5</td><td>entschärft Bomben</td></tr><tr><td>2</td><td>Aufklärer ×8</td><td>zieht beliebig weit</td></tr><tr><td>1</td><td>Spion ×1</td><td>besiegt den Feldmarschall</td></tr><tr><td>💣</td><td>Bombe ×6</td><td>unbeweglich</td></tr><tr><td>⚑</td><td>Fahne ×1</td><td>unbeweglich</td></tr></table>',b:'full'},
+ {t:'Ziehen',x:'<p>Jeder Zug bewegt <b>eine Figur ein Feld</b> nach vorne, hinten, links oder rechts – nie schräg und nie über andere Figuren hinweg. Die <b>Seen</b> in der Mitte sind gesperrt.</p><p><b>Tippe deinen Major (7) an und ziehe ihn.</b></p>',
+  ok:'<p>Gut gemacht! Bomben und die Fahne dürfen übrigens <b>nie</b> ziehen.</p>',
+  b:[P(74,'b',7),P(83,'b',4),P(85,'b',6)],e:{from:74}},
+ {t:'Der Aufklärer',x:'<p>Der Aufklärer (2) darf <b>beliebig weit geradeaus</b> ziehen – und am Ende sogar angreifen.</p><p><b>Schick den Aufklärer unten links nach oben gegen die verdeckte Figur!</b></p>',
+  ok:'<p>Der Aufklärer hat verloren – <b>aber jetzt weißt du, dass dort ein Hauptmann (6) steht.</b> Genau dafür sind Aufklärer da. Nach dem Kampf wird die Figur wieder verdeckt: Merk sie dir!</p>',
+  b:[P(90,'b',2),P(20,'r',6),P(21,'r',5),P(10,'r',4)],e:{from:90,to:20}},
+ {t:'Der Kampf',x:'<p>Ziehst du auf ein gegnerisches Feld, werden beide Figuren aufgedeckt. <b>Der höhere Rang gewinnt</b>, bei gleichem Rang fallen beide.</p><p><b>Greife den Major (7) mit deinem Oberst (8) an.</b></p>',
+  ok:'<p>Sieg! Der Gewinner rückt auf das Feld vor. Ob du angreifst oder verteidigst, ist egal – es zählt nur der Rang. Mit zwei Ausnahmen …</p>',
+  b:[P(64,'b',8),P(54,'r',7,1)],e:{from:64,to:54}},
+ {t:'Ausnahme 1: Bomben',x:'<p>Eine <b>Bombe 💣</b> zerstört jeden Angreifer – nur der <b>Mineur (3)</b> kann sie entschärfen.</p><p><b>Entschärfe die Bombe mit deinem Mineur.</b></p>',
+  ok:'<p>Entschärft! Spar dir deine Mineure für das Ende auf: Dann brauchst du sie, um zur Fahne durchzukommen.</p>',
+  b:[P(64,'b',3),P(54,'r',11,1),P(65,'b',9)],e:{from:64,to:54}},
+ {t:'Ausnahme 2: Der Spion',x:'<p>Der <b>Spion (1)</b> verliert gegen alles – aber <b>greift er den Feldmarschall (10) an, gewinnt er.</b> Greift der Feldmarschall zuerst an, ist der Spion verloren.</p><p><b>Schalte den Feldmarschall mit dem Spion aus!</b></p>',
+  ok:'<p>Volltreffer! Stell deinen Spion deshalb nahe an deinen General: Kommt der gegnerische Feldmarschall, schlägt der Spion zu.</p>',
+  b:[P(65,'b',1),P(55,'r',10,1),P(64,'b',9)],e:{from:65,to:55}},
+ {t:'Die Fahne erobern',x:'<p>Die Fahne ⚑ steht meist in der hintersten Reihe, gut von Bomben umgeben. Hier hat der Gegner eine Lücke gelassen.</p><p><b>Erobere die Fahne mit deinem Leutnant!</b></p>',
+  ok:'<p>Gewonnen! Das Spiel endet, sobald eine Fahne fällt – oder wenn ein Spieler <b>keine Figur mehr ziehen kann</b>.</p>',
+  b:[P(14,'b',5),P(4,'r',0,1),P(3,'r',11,1),P(5,'r',11,1),P(24,'b',3)],e:{from:14,to:4}},
+ {t:'Weitere Regeln',x:'<ul><li><b>Hin und her:</b> Eine Figur darf nicht öfter als dreimal hintereinander zwischen denselben zwei Feldern pendeln.</li><li><b>Remis:</b> 300 Züge ohne Schlag – unentschieden.</li><li><b>Kein Nachschlagen:</b> Gegnerische Figuren werden nach jedem Kampf wieder verdeckt. Das Protokoll rechts zeigt, was passiert ist.</li><li><b>Übersicht:</b> Rechts siehst du, welche gegnerischen Figuren noch im Spiel sind.</li></ul>',b:'full'},
+ {t:'Tipps zur Aufstellung',x:'<ul><li>Fahne in die <b>hinterste Reihe</b>, mit Bomben daneben – aber setz auch ein paar Bomben woanders hin, um zu täuschen.</li><li><b>Aufklärer nach vorne</b> in die Gassen zwischen den Seen.</li><li><b>Mineure eher hinten</b> lassen, sie werden spät gebraucht.</li><li>Den <b>Spion neben den General</b>.</li><li>Starke Figuren nicht zu früh bewegen – sonst verraten sie sich.</li></ul><p>Bereit? Wähle ein Preset oder bau deine eigene Aufstellung!</p>',b:'full',last:1}];
+function tutBuild(s){
+  const board=Array(100).fill(null);let id=0;
+  if(s.b==='full'){const a=PRESETS[0].code,b=PRESETS[1].code;for(let k=0;k<40;k++){const rr=Math.floor(k/10),c=k%10;
+      board[(6+rr)*10+c]={id:id++,side:'b',rank:C2R[a[k]],moved:false,revealed:false,scoutMoved:false};
+      board[(3-rr)*10+c]={id:id++,side:'r',rank:C2R[b[k]],moved:false,revealed:false,scoutMoved:false};}}
+  else for(const[i,side,rank,show]of s.b)board[i]={id:id++,side,rank,moved:false,revealed:!!show,scoutMoved:false,show:!!show};
+  return{board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};
+}
+function tutShow(){
+  const s=TUT[tutStep];me='b';st=tutBuild(s);mode='play';sel=-1;targets=[];lastMove=null;busy=false;hide=new Set();
+  tutDone=!s.e;tutHi=s.e?[s.e.from].concat(s.e.to!=null?[s.e.to]:[]):[];
+  $('tutProg').textContent=`Schritt ${tutStep+1} von ${TUT.length}`;$('tutTitle').textContent=s.t;$('tutText').innerHTML=s.x;
+  $('tBack').disabled=tutStep===0;$('tNext').textContent=s.last?'Zur Aufstellung':'Weiter';$('tNext').disabled=!tutDone;
+  $('tRetry').classList.toggle('hidden',!s.e);
+  setStatus(s.e?'Du bist dran – folge der Anleitung.':'Tippe auf „Weiter“.');render();
+}
+function startTut(){
+  setKind('tut');$('setupPanel').classList.add('hidden');$('gamePanel').classList.add('hidden');$('tutPanel').classList.remove('hidden');$('overlay').classList.add('hidden');
+  $('aiav').textContent='🎓';$('ainame').textContent='Ausbilderin';$('ailvl').textContent='Tutorial';tutStep=0;tutShow();
+}
+async function tutMove(mv){
+  busy=true;tutHi=[];const s=TUT[tutStep];await doMove(mv);st.over=false;st.turn='b';
+  tutDone=true;$('tutText').innerHTML=s.x+'<div class="tutok">'+s.ok+'</div>';$('tNext').disabled=false;setStatus('Super! Weiter geht’s.');busy=false;render();
+}
+
+// ================= Eingaben =================
+function setKind(k){
+  kind=k;for(const b of $('tabs').children)b.classList.toggle('on',b.dataset.k===k);
+  $('aiSec').classList.toggle('hidden',k!=='ai');$('mpSec').classList.toggle('hidden',k!=='mp');
+  if(k==='ai'){me='b';renderLevel();}
+  if(k==='mp'){me=mp.role||'b';if(!mp.room&&!net.R)mpStat(mpIdleText(),roomChecked&&!roomNS&&!trysteroOk());$('aiav').textContent='👤';$('ainame').textContent=mp.peer?mp.oppName:'Mitspieler';$('ailvl').textContent=mp.code?`Raum ${mp.code}`:'Mehrspieler';$('unlk').textContent='';}
+  if(mode==='setup')render();renderStartBtn();
+}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||busy)return;
+  if(b.dataset.k==='tut'){startTut();return;}if(kind==='tut')toSetup();setKind(b.dataset.k);});
+$('board').addEventListener('click',e=>{const c=e.target.closest('.cell');if(!c)return;const i=+c.dataset.i,v=+c.dataset.v;
+  if(mode==='setup'){const r=rowOf(v);if(r<6)return;if(kind==='mp'&&mp.myReady)return;const k=(r-6)*10+v%10;
+    if(swapSel>=0){if(swapSel!==k){const t=setup[k];setup[k]=setup[swapSel];setup[swapSel]=t;}swapSel=-1;}
+    else if(setup[k]!==null)swapSel=k;
+    else if(selType!==null&&setupCount(selType)>0){setup[k]=selType;if(setupCount(selType)===0){const nx=RANKS.find(x=>setupCount(x)>0);selType=nx===undefined?null:nx;}}
+    renderPalette();render();return;}
+  if(mode!=='play'||busy||st.turn!==me)return;
+  if(kind==='tut'){const s=TUT[tutStep];if(!s.e||tutDone)return;
+    if(sel>=0&&targets.includes(i)){tutMove({from:sel,to:i});return;}
+    if(i===s.e.from){sel=i;targets=legalMoves(st,'b').filter(m=>m.from===i&&(s.e.to==null||m.to===s.e.to)).map(m=>m.to);}else{sel=-1;targets=[];}
+    render();return;}
+  if(sel>=0&&targets.includes(i)){const mv={from:sel,to:i};if(kind==='mp')myMoveMP(mv);else playerMoveAI(mv);return;}
+  const p=st.board[i];
+  if(p&&p.side===me&&isMovable(p.rank)){sel=i;targets=legalMoves(st,me).filter(m=>m.from===i).map(m=>m.to);}else{sel=-1;targets=[];}
+  render();});
+$('pal').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;selType=+b.dataset.r;swapSel=-1;renderPalette();render();});
+SPD=+store.get('stratego.anim',1);$('animSel').value=String(SPD);if(!$('animSel').value){$('animSel').value='1';SPD=1;}
+$('animSel').onchange=()=>{SPD=+$('animSel').value;store.set('stratego.anim',SPD);};
+$('lvl').oninput=()=>{level=+$('lvl').value;renderLevel();};
+$('freeLvl').onchange=renderLevel;
+const editable=()=>!(kind==='mp'&&mp.myReady);
+$('bRand').onclick=()=>{if(!editable())return;loadCode(genSetup(60));renderPalette();render();};
+$('bClear').onclick=()=>{if(!editable())return;setup=Array(40).fill(null);selType=10;swapSel=-1;renderPalette();render();};
+$('bRemove').onclick=()=>{if(!editable())return;if(swapSel>=0){selType=setup[swapSel];setup[swapSel]=null;swapSel=-1;renderPalette();render();}};
+$('bMirror').onclick=()=>{if(!editable())return;const n=[];for(let r=0;r<4;r++)for(let c=0;c<10;c++)n.push(setup[r*10+9-c]);setup=n;swapSel=-1;render();};
+$('presetSel').innerHTML=PRESETS.map((p,i)=>`<option value="${i}">${p.name}</option>`).join('');
+$('bPreset').onclick=()=>{if(!editable())return;loadCode(PRESETS[+$('presetSel').value].code);renderPalette();render();};
+const msg=t=>{$('saveMsg').textContent=t;};
+$('bSave').onclick=()=>{const n=$('saveName').value.trim();if(!n)return msg('Bitte einen Namen eingeben.');if(setup.some(x=>x===null))return msg('Erst alle 40 Figuren aufstellen.');
+  const s=store.get('stratego.setups',{});s[n]=myCode();store.set('stratego.setups',s);renderSaved();$('savedSel').value=n;msg(`„${n}“ gespeichert.`);};
+$('bLoad').onclick=()=>{if(!editable())return;const s=store.get('stratego.setups',{}),n=$('savedSel').value;if(s[n]&&validCode(s[n])){loadCode(s[n]);renderPalette();render();msg(`„${n}“ geladen.`);}};
+$('bDel').onclick=()=>{const s=store.get('stratego.setups',{}),n=$('savedSel').value;if(!(n in s))return;
+  if($('bDel').dataset.arm!==n){$('bDel').dataset.arm=n;$('bDel').textContent='Sicher?';setTimeout(()=>{$('bDel').dataset.arm='';$('bDel').textContent='Löschen';},2500);return;}
+  delete s[n];store.set('stratego.setups',s);renderSaved();$('bDel').dataset.arm='';$('bDel').textContent='Löschen';msg(`„${n}“ gelöscht.`);};
+$('bExport').onclick=()=>{if(setup.some(x=>x===null))return msg('Erst alle 40 Figuren aufstellen.');$('codeBox').value=myCode().match(/.{10}/g).join('/');};
+$('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('codeBox').value);msg('Code kopiert.');}catch(e){$('codeBox').select();msg('Markiert – bitte manuell kopieren.');}};
+$('bImport').onclick=()=>{if(!editable())return;const c=cleanCode($('codeBox').value);if(!validCode(c))return msg('Ungültiger Code: genau 40 Figuren in der richtigen Anzahl nötig.');loadCode(c);renderPalette();render();msg('Code geladen.');};
+$('bStart').onclick=()=>{if(kind==='mp')mpReady();else startGame();};
+$('bGiveUp').onclick=()=>{if(mode!=='play')return;if(!giveUpArmed){giveUpArmed=true;$('bGiveUp').textContent='Wirklich aufgeben?';setTimeout(()=>{giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';},3000);return;}
+  busy=true;if(kind==='mp'){send({t:'end',reason:'resign'});mp.ended=true;endMP(false,null,true);}else endGame(true);};
+$('bNew').onclick=()=>{const c=newCode();mpJoin(c);};
+$('bJoin').onclick=()=>mpJoin($('mpCode').value);
+$('mpCode').onkeydown=e=>{if(e.key==='Enter')mpJoin($('mpCode').value);};
+$('bLeave').onclick=()=>{mpLeave();me='b';render();};
+$('bLink').onclick=async()=>{let u=location.href;try{const x=new URL(location.href);x.searchParams.set('room',mp.code);u=x.toString();}catch(e){}
+  try{await navigator.clipboard.writeText(u);mpStat('Einladungslink kopiert: '+u);}catch(e){mpStat('Link: '+u);}};
+$('mpName').value=store.get('stratego.name','');
+$('tNext').onclick=()=>{if(TUT[tutStep].last){toSetup();return;}tutStep=Math.min(TUT.length-1,tutStep+1);tutShow();};
+$('tBack').onclick=()=>{tutStep=Math.max(0,tutStep-1);tutShow();};
+$('tRetry').onclick=()=>{if(!busy)tutShow();};
+$('tExit').onclick=()=>{toSetup();};
+
+loadCode(PRESETS[0].code);renderSaved();renderLevel();renderPalette();render();
+try{const q=new URLSearchParams(location.search).get('room');if(q){setKind('mp');$('mpCode').value=q.toUpperCase();if(!store.get('stratego.tutSeen',0)){}mpJoin(q);}}catch(e){}
+if(!store.get('stratego.tutSeen',0)&&kind==='ai'){store.set('stratego.tutSeen',1);setStatus('Neu hier? Oben rechts gibt’s ein Tutorial.');}
+}
+}
+</script>
+</body>
+</html>
