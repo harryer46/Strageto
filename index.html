@@ -137,6 +137,10 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .acur.fix{background:#e6b422;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
 .atip{position:absolute;top:4px;transform:translateX(-50%);background:rgba(18,20,20,.9);color:#fff;font-size:12px;padding:3px 8px;border-radius:6px;white-space:nowrap;pointer-events:none;z-index:3}
 .achint{font-size:12px;color:var(--mut);margin-top:2px}
+.acmode{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.acmode button{min-height:28px;padding:2px 8px;font-size:12px;border:0;border-radius:0}
+.acmode button.on{background:var(--brass);color:#1d1a10}
+.ach{align-items:center;flex-wrap:wrap}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
 .mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
@@ -261,8 +265,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='1.6.0';
+const VERSION='1.7.0';
 const CHANGELOG=/*CL*/[
+ ["1.7.0","2026-12-08","Siegchance: im Vorteilsbalken, im Tooltip des Graphen und als eigene Kurve (Umschalter Vorteil/Siegchance). Berechnet aus bekannten Verlusten, kalibriert an 330 KI-Partien."],
  ["1.6.0","2026-12-08","Replay-Modus: jede beendete Partie Zug für Zug ansehen (Schieberegler, Abspielen, Pfeiltasten). Vorteilsgraph interaktiv – Werte pro Zug, Tippen springt ins Replay."],
  ["1.5.0","2026-12-08","Graph bei Spielende: Vorteil (blau/rot) über alle Züge, mit größtem Vorsprung und Rückstand."],
  ["1.4.0","2026-12-08","Spiegeln ausgebaut: deutlichere ↔-Taste mit Animation, Presets und gespeicherte Aufstellungen auf Wunsch gespiegelt laden, optional bei Spielbeginn zufällig spiegeln."],
@@ -342,6 +347,17 @@ function matDiff(st,side){
   const lm=cnt(st.captured[side]),lo=cnt(st.captured[other(side)]);
   const mat=(lost,oppLost)=>{let v=0;for(const r of RANKS){if(r===F)continue;let w=VAL[r];if(r===SPY&&(oppLost[10]||0)>=1)w=10;v+=(INIT[r]-(lost[r]||0))*w;}return v;};
   return mat(lm,lo)-mat(lo,lm);
+}
+// Siegchance aus öffentlich bekannten Verlusten (logistische Regression, kalibriert an 330 KI-gegen-KI-Partien):
+// Materialvorsprung, Vorsprung relativ zum Restmaterial, Mineure, bewegliche Figuren
+function winProb(st,side){
+  const cnt=a=>{const o={};for(const r of a)o[r]=(o[r]||0)+1;return o;};
+  const lm=cnt(st.captured[side]),lo=cnt(st.captured[other(side)]);
+  const mat=(l,ol)=>{let v=0;for(const r of RANKS){if(r===F)continue;let w=VAL[r];if(r===SPY&&(ol[10]||0))w=10;v+=(INIT[r]-(l[r]||0))*w;}return v;};
+  const mov=l=>{let n=0;for(const r of RANKS)if(r!==F&&r!==B)n+=INIT[r]-(l[r]||0);return n;};
+  const a=mat(lm,lo),b=mat(lo,lm),d=a-b;
+  const z=0.063*d/100+0.359*d/Math.max(1,a+b)*10+0.232*((lo[MINER]||0)-(lm[MINER]||0))+0.343*(mov(lm)-mov(lo))/5;
+  return 1/(1+Math.exp(-z));
 }
 // ================= KI =================
 const TIERS=[
@@ -561,7 +577,7 @@ function renderInfo(){
   // Vorteilsbalken: Materialwert der verbleibenden Figuren (Fahne zählt nicht, Spion nur solange der gegn. Feldmarschall lebt)
   const d=matDiff(st,me),share=0.5+0.5*Math.tanh(d/350);
   $('advB').style.width=(share*100).toFixed(1)+'%';
-  $('advL').textContent=Math.abs(d)<5?'Ausgeglichen':(d>0?'Du ':'Gegner ')+'+'+(Math.abs(d)/10).toFixed(1).replace('.',',');
+  $('advL').textContent=(Math.abs(d)<5?'Ausgeglichen':(d>0?'Du ':'Gegner ')+'+'+(Math.abs(d)/10).toFixed(1).replace('.',','))+' · Siegchance '+Math.round(winProb(st,me)*100)+' %';
 }
 function setStatus(t){$('status').textContent=t;}
 function bubble(text){const b=$('bubble');b.textContent=text;b.classList.add('on');clearTimeout(bubbleT);bubbleT=setTimeout(()=>b.classList.remove('on'),3000);}
@@ -664,7 +680,7 @@ async function doMove(mv){
   const A0=st.board[mv.from],D0=st.board[mv.to];
   const aShow=visible(A0),dShow=!!D0&&visible(D0);
   const res=applyMove(st,mv);lastMove={from:mv.from,to:mv.to};
-  if(!Array.isArray(st.adv))st.adv=[0];st.adv.push(matDiff(st,me));if(Array.isArray(st.rec))st.rec.push({from:mv.from,to:mv.to});
+  if(!Array.isArray(st.adv))st.adv=[0];st.adv.push(matDiff(st,me));if(Array.isArray(st.wp))st.wp.push(winProb(st,me));if(Array.isArray(st.rec))st.rec.push({from:mv.from,to:mv.to});
   const ev=kind==='ai'?aiObserve(ai,st,res):null;sel=-1;targets=[];
   if(res.target)addLog(fightText(res));else if(res.side!==me&&mdist(mv.from,mv.to)>1)addLog('Gegn. Aufklärer (2) zieht weit.');
   hide=new Set(res.target?[mv.from,mv.to]:[mv.to]);render();renderInfo();
@@ -677,26 +693,40 @@ async function doMove(mv){
 
 // ---------- Vorteilsverlauf (Graph bei Spielende) ----------
 const fmtAdv=v=>(Math.abs(v)/10).toFixed(1).replace('.',',');
+let chartMode='adv';
+const chartSrc=()=>rp?rp.final:st;
 function advChartHTML(arr,cursor){
   if(!Array.isArray(arr)||arr.length<2)return'';
-  const n=arr.length,W=320,H=130,M=Math.max(60,...arr.map(v=>Math.abs(v))),mid=H/2;
+  const S=chartSrc(),wp=S&&Array.isArray(S.wp)&&S.wp.length===arr.length?S.wp:null,useWp=chartMode==='wp'&&wp;
+  const vals=useWp?wp.map(p=>(p-0.5)*200):arr;
+  const n=vals.length,W=320,H=130,M=useWp?100:Math.max(60,...vals.map(v=>Math.abs(v))),mid=H/2;
   const x=i=>(i/(n-1)*W).toFixed(1),y=v=>(mid-v/M*(mid-6)).toFixed(1);
-  const pts=arr.map((v,i)=>x(i)+','+y(v)).join(' ');
+  const pts=vals.map((v,i)=>x(i)+','+y(v)).join(' ');
   const area=`M0,${mid} L${pts.split(' ').join(' L')} L${W},${mid} Z`;
-  let hi=0,hiI=0,lo=0,loI=0;arr.forEach((v,i)=>{if(v>hi){hi=v;hiI=i;}if(v<lo){lo=v;loI=i;}});
+  let hi=0,hiI=0,lo=0,loI=0;vals.forEach((v,i)=>{if(v>hi){hi=v;hiI=i;}if(v<lo){lo=v;loI=i;}});
   const id='c'+Math.floor(rnd()*1e9),end=arr[n-1];
-  const stat=[hi>0?`Größter Vorsprung: <b>Du +${fmtAdv(hi)}</b> (Zug ${hiI})`:'',lo<0?`Größter Rückstand: <b>Gegner +${fmtAdv(lo)}</b> (Zug ${loI})`:''].filter(Boolean).join(' · ')||'Die ganze Partie über ausgeglichen.';
-  return`<div class="advchart"><div class="ach"><span>Vorteil im Spielverlauf</span><span class="mut">Ende: ${Math.abs(end)<5?'ausgeglichen':(end>0?'Du +':'Gegner +')+(Math.abs(end)<5?'':fmtAdv(end))}</span></div>
-  <div class="acw" data-n="${n}">${cursor!=null?`<i class="acur fix" style="left:${(cursor/(n-1)*100).toFixed(2)}%"></i>`:''}<span class="acl t">Du</span><span class="acl b">Gegner</span>
-  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Vorteil über ${n-1} Züge">
+  const pc=v=>Math.round(v/2+50)+' %';
+  const stat=useWp?[`Höchste Siegchance: <b>${pc(hi)}</b> (Zug ${hiI})`,`Niedrigste: <b>${pc(lo)}</b> (Zug ${loI})`].join(' · ')
+    :[hi>0?`Größter Vorsprung: <b>Du +${fmtAdv(hi)}</b> (Zug ${hiI})`:'',lo<0?`Größter Rückstand: <b>Gegner +${fmtAdv(lo)}</b> (Zug ${loI})`:''].filter(Boolean).join(' · ')||'Die ganze Partie über ausgeglichen.';
+  const endTxt=useWp?'Ende: '+Math.round(wp[n-1]*100)+' %':'Ende: '+(Math.abs(end)<5?'ausgeglichen':(end>0?'Du +':'Gegner +')+fmtAdv(end));
+  const tog=wp?`<span class="acmode"><button data-m="adv" class="${useWp?'':'on'}">Vorteil</button><button data-m="wp" class="${useWp?'on':''}">Siegchance</button></span>`:'';
+  return`<div class="advchart"><div class="ach"><span>${useWp?'Siegchance':'Vorteil'} im Spielverlauf</span>${tog}<span class="mut">${endTxt}</span></div>
+  <div class="acw" data-n="${n}">${cursor!=null?`<i class="acur fix" style="left:${(cursor/(n-1)*100).toFixed(2)}%"></i>`:''}<span class="acl t">${useWp?'Du gewinnst':'Du'}</span><span class="acl b">${useWp?'Gegner gewinnt':'Gegner'}</span>
+  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${useWp?'Siegchance':'Vorteil'} über ${n-1} Züge">
    <defs><clipPath id="${id}u"><rect x="0" y="0" width="${W}" height="${mid}"/></clipPath><clipPath id="${id}d"><rect x="0" y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>
    <rect x="0" y="0" width="${W}" height="${mid}" fill="rgba(52,101,186,.08)"/><rect x="0" y="${mid}" width="${W}" height="${mid}" fill="rgba(190,60,60,.08)"/>
    <path d="${area}" fill="#3d6fc4" fill-opacity=".55" clip-path="url(#${id}u)"/><path d="${area}" fill="#c24444" fill-opacity=".55" clip-path="url(#${id}d)"/>
    <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
    <polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-  </svg></div><div class="acx mut"><span>Zug 0</span><span>Zug ${n-1}</span></div><div class="acs">${stat}</div><div class="achint">${replayOK()?'Tippe in den Graphen, um diesen Zug im Replay anzusehen.':'Fahre über den Graphen für Werte pro Zug.'}</div></div>`;
+  </svg></div><div class="acx mut"><span>Zug 0</span><span>${useWp?'50 % = offen':''}</span><span>Zug ${n-1}</span></div><div class="acs">${stat}</div><div class="achint">${replayOK()?'Tippe in den Graphen, um diesen Zug im Replay anzusehen.':'Fahre über den Graphen für Werte pro Zug.'}</div></div>`;
 }
-function showAdvPanel(){const p=$('advPanel');if(!p)return;const h=advChartHTML(st&&st.adv);p.innerHTML=h;p.classList.toggle('hidden',!h);}
+function rerenderCharts(){
+  const S=chartSrc();if(!S)return;
+  const o=document.querySelector('#overlay .advchart');if(o)o.outerHTML=advChartHTML(S.adv);
+  showAdvPanel();if(rp)$('rpChart').innerHTML=advChartHTML(rp.final.adv,rp.k);
+}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.acmode button');if(!b)return;e.stopPropagation();chartMode=b.dataset.m;store.set('stratego.chartMode',chartMode);rerenderCharts();},true);
+function showAdvPanel(){const p=$('advPanel');if(!p)return;const S=chartSrc();const h=advChartHTML(S&&S.adv);p.innerHTML=h;p.classList.toggle('hidden',!h);}
 
 
 // ================= REPLAY =================
@@ -781,7 +811,8 @@ document.addEventListener('pointermove',e=>{
   if(!cur){cur=document.createElement('i');cur.className='acur';w.appendChild(cur);}
   if(!tip){tip=document.createElement('span');tip.className='atip';w.appendChild(tip);}
   const pct=i/(n-1)*100;cur.style.left=pct+'%';tip.style.left=Math.max(14,Math.min(86,pct))+'%';
-  tip.textContent=`Zug ${i} · ${Math.abs(v)<5?'ausgeglichen':(v>0?'Du +':'Gegner +')+fmtAdv(v)}`;
+  const S=chartSrc(),wv=S&&Array.isArray(S.wp)?S.wp[i]:null;
+  tip.textContent=`Zug ${i} · ${Math.abs(v)<5?'ausgeglichen':(v>0?'Du +':'Gegner +')+fmtAdv(v)}`+(wv!=null?` · Siegchance ${Math.round(wv*100)} %`:'');
 });
 document.addEventListener('pointerleave',()=>document.querySelectorAll('.acw .acur:not(.fix),.acw .atip').forEach(x=>x.remove()));
 document.addEventListener('click',e=>{const w=e.target.closest&&e.target.closest('.acw');if(!w||!replayOK())return;
@@ -808,7 +839,7 @@ function showGameUI(title){
 function startGame(){
   if(setup.some(x=>x===null))return;
   const flipped=maybeRandMirror();
-  me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];
+  me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
   render();renderInfo();say('start',true);setStatus(flipped?'Aufstellung wurde zufällig gespiegelt. Du bist am Zug.':'Du bist am Zug – wähle eine Figur.');autosave();
@@ -1045,7 +1076,7 @@ function startMP(){
   for(let k=0;k<40;k++){const a=startPos(me,k),b=startPos(op(),k);
     board[a]={id:a,side:me,rank:C2R[mp.myCodeStr[k]],moved:false,revealed:false,scoutMoved:false};
     board[b]={id:b,side:op(),rank:null,moved:false,revealed:false,scoutMoved:false};}
-  st={board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};ai=null;st.init=JSON.parse(JSON.stringify(board));st.rec=[];st.adv=[0];
+  st={board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};ai=null;st.init=JSON.parse(JSON.stringify(board));st.rec=[];st.adv=[0];st.wp=[0.5];
   $('aiav').textContent='👤';$('ainame').textContent=mp.oppName;$('ailvl').textContent=`Mehrspieler · Raum ${mp.code}`;
   showGameUI(`Gegen ${mp.oppName}`);$('gSaveRow').classList.add('hidden');$('gNet').classList.remove('hidden');mpStat(`Verbunden mit ${mp.oppName} · Raum ${mp.code}`);
   render();renderInfo();mpTurnStatus();
@@ -1184,6 +1215,7 @@ $('board').addEventListener('click',e=>{const c=e.target.closest('.cell');if(!c)
   if(p&&p.side===me&&isMovable(p.rank)){sel=i;targets=legalMoves(st,me).filter(m=>m.from===i).map(m=>m.to);}else{sel=-1;targets=[];}
   render();});
 $('pal').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;selType=+b.dataset.r;swapSel=-1;renderPalette();render();});
+chartMode=store.get('stratego.chartMode','adv')==='wp'?'wp':'adv';
 SPD=+store.get('stratego.anim',1);$('animSel').value=String(SPD);if(!$('animSel').value){$('animSel').value='1';SPD=1;}
 $('animSel').onchange=()=>{SPD=+$('animSel').value;store.set('stratego.anim',SPD);};
 $('lvl').oninput=()=>{level=+$('lvl').value;renderLevel();};
