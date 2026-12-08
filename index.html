@@ -117,6 +117,8 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .advbar{position:relative;height:16px;border-radius:8px;background:linear-gradient(#cf4d4d,#8a2222);overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
 .advbar i{position:absolute;left:0;top:0;bottom:0;width:50%;background:linear-gradient(#4479cf,#234d8c);transition:width .5s ease}
 .advbar s{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:rgba(255,255,255,.75)}
+@keyframes mir{0%{transform:scaleX(1)}50%{transform:scaleX(.04)}100%{transform:scaleX(1)}}
+.cell.zone.mir .pc{animation:mir .35s ease-in-out}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
 .mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
@@ -170,7 +172,9 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
       <h2>Aufstellung</h2>
       <div class="mut">Figur wählen, dann Feld antippen. Gesetzte Figur antippen und anderes Feld wählen = tauschen/verschieben.</div>
       <div id="pal" style="margin-top:8px"></div>
-      <div class="row"><button id="bRand">Zufällig</button><button id="bClear">Leeren</button><button id="bRemove">Auswahl entfernen</button><button id="bMirror">Spiegeln</button></div>
+      <div class="row"><button id="bRand">Zufällig</button><button id="bClear">Leeren</button><button id="bRemove">Auswahl entfernen</button><button id="bMirror" title="Aufstellung links ↔ rechts spiegeln">↔ Spiegeln</button></div>
+      <label class="row mut" style="margin:2px 0"><input type="checkbox" id="mirLoad"> Presets &amp; gespeicherte Aufstellungen gespiegelt laden</label>
+      <label class="row mut" style="margin:2px 0"><input type="checkbox" id="mirRand"> Bei Spielbeginn zufällig spiegeln (schwerer auszurechnen)</label>
       <h2>Standard-Presets</h2>
       <div class="row"><select id="presetSel"></select><button id="bPreset">Laden</button></div>
       <h2>Eigene Aufstellungen</h2>
@@ -230,8 +234,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='1.3.0';
+const VERSION='1.4.0';
 const CHANGELOG=/*CL*/[
+ ["1.4.0","2026-12-08","Spiegeln ausgebaut: deutlichere ↔-Taste mit Animation, Presets und gespeicherte Aufstellungen auf Wunsch gespiegelt laden, optional bei Spielbeginn zufällig spiegeln."],
  ["1.3.0","2026-12-08","Vorteilsbalken (blau/rot) über der Figurenübersicht – wie beim Schach, berechnet nur aus bekannten Verlusten."],
  ["1.2.0","2026-12-08","Autosave und Partien speichern/laden (auch als Code für andere Geräte). Updates werden erkannt und auf Wunsch automatisch geladen."],
  ["1.1.1","2026-12-08","Gegenüberstellung der gefallenen Einheiten mit Rangzahlen, Spion zeigt „1“, Kurzregeln mit allen Sonderregeln, Mehrspieler direkt im Claude-Artefakt."],
@@ -651,10 +656,11 @@ function showGameUI(title){
 }
 function startGame(){
   if(setup.some(x=>x===null))return;
+  const flipped=maybeRandMirror();
   me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
-  render();renderInfo();say('start',true);setStatus('Du bist am Zug – wähle eine Figur.');autosave();
+  render();renderInfo();say('start',true);setStatus(flipped?'Aufstellung wurde zufällig gespiegelt. Du bist am Zug.':'Du bist am Zug – wähle eine Figur.');autosave();
 }
 function overlay(title,why,extra,buttons){
   $('overlay').innerHTML=`<div class="fbox"><h2>${title}</h2><p>${why}</p>${extra||''}<div class="row" style="justify-content:center">${buttons.map(b=>`<button id="${b[0]}"${b[2]?' class="main" style="width:auto"':''}>${b[1]}</button>`).join('')}</div></div>`;
@@ -871,6 +877,7 @@ async function handleNet(d){
 }
 async function mpReady(){
   if(setup.some(x=>x===null)||!mp.peer)return;
+  if(maybeRandMirror())render();
   mp.salt=[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
   mp.myCodeStr=myCode();mp.myHash=await sha(mp.myCodeStr+'|'+mp.salt);mp.myReady=true;
   send({t:'ready',h:mp.myHash});renderStartBtn();
@@ -1029,13 +1036,20 @@ const editable=()=>!(kind==='mp'&&mp.myReady);
 $('bRand').onclick=()=>{if(!editable())return;loadCode(genSetup(60));renderPalette();render();};
 $('bClear').onclick=()=>{if(!editable())return;setup=Array(40).fill(null);selType=10;swapSel=-1;renderPalette();render();};
 $('bRemove').onclick=()=>{if(!editable())return;if(swapSel>=0){selType=setup[swapSel];setup[swapSel]=null;swapSel=-1;renderPalette();render();}};
-$('bMirror').onclick=()=>{if(!editable())return;const n=[];for(let r=0;r<4;r++)for(let c=0;c<10;c++)n.push(setup[r*10+9-c]);setup=n;swapSel=-1;render();};
+const mirrorArr=a=>{const n=[];for(let r=0;r<4;r++)for(let c=0;c<10;c++)n.push(a[r*10+9-c]);return n;};
+const mirrorCode=c=>mirrorArr([...c]).join('');
+function flashMirror(){if(!SPD)return;for(const el of document.querySelectorAll('#board .cell.zone'))el.classList.add('mir');setTimeout(()=>{for(const el of document.querySelectorAll('#board .cell.zone'))el.classList.remove('mir');},380);}
+const loadMaybeMirrored=c=>loadCode($('mirLoad').checked?mirrorCode(c):c);
+$('bMirror').onclick=()=>{if(!editable())return;setup=mirrorArr(setup);swapSel=-1;render();flashMirror();};
+$('mirLoad').checked=!!store.get('stratego.mirLoad',false);$('mirLoad').onchange=()=>store.set('stratego.mirLoad',$('mirLoad').checked);
+$('mirRand').checked=!!store.get('stratego.mirRand',false);$('mirRand').onchange=()=>store.set('stratego.mirRand',$('mirRand').checked);
+function maybeRandMirror(){if($('mirRand').checked&&rnd()<0.5){setup=mirrorArr(setup);return true;}return false;}
 $('presetSel').innerHTML=PRESETS.map((p,i)=>`<option value="${i}">${p.name}</option>`).join('');
-$('bPreset').onclick=()=>{if(!editable())return;loadCode(PRESETS[+$('presetSel').value].code);renderPalette();render();};
+$('bPreset').onclick=()=>{if(!editable())return;loadMaybeMirrored(PRESETS[+$('presetSel').value].code);renderPalette();render();};
 const msg=t=>{$('saveMsg').textContent=t;};
 $('bSave').onclick=()=>{const n=$('saveName').value.trim();if(!n)return msg('Bitte einen Namen eingeben.');if(setup.some(x=>x===null))return msg('Erst alle 40 Figuren aufstellen.');
   const s=store.get('stratego.setups',{});s[n]=myCode();store.set('stratego.setups',s);renderSaved();$('savedSel').value=n;msg(`„${n}“ gespeichert.`);};
-$('bLoad').onclick=()=>{if(!editable())return;const s=store.get('stratego.setups',{}),n=$('savedSel').value;if(s[n]&&validCode(s[n])){loadCode(s[n]);renderPalette();render();msg(`„${n}“ geladen.`);}};
+$('bLoad').onclick=()=>{if(!editable())return;const s=store.get('stratego.setups',{}),n=$('savedSel').value;if(s[n]&&validCode(s[n])){loadMaybeMirrored(s[n]);renderPalette();render();msg(`„${n}“ geladen.`);}};
 $('bDel').onclick=()=>{const s=store.get('stratego.setups',{}),n=$('savedSel').value;if(!(n in s))return;
   if($('bDel').dataset.arm!==n){$('bDel').dataset.arm=n;$('bDel').textContent='Sicher?';setTimeout(()=>{$('bDel').dataset.arm='';$('bDel').textContent='Löschen';},2500);return;}
   delete s[n];store.set('stratego.setups',s);renderSaved();$('bDel').dataset.arm='';$('bDel').textContent='Löschen';msg(`„${n}“ gelöscht.`);};
