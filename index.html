@@ -105,6 +105,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .rules p{margin:8px 0;font-size:15px}.sr{list-style:none;padding:0;margin:6px 0;font-size:15px}
 .sr li{display:flex;gap:10px;align-items:flex-start;padding:5px 0;border-top:1px solid var(--line)}
 .sr .n{font:700 17px Oswald,sans-serif;min-width:28px;height:28px;display:grid;place-items:center;background:light-dark(#efe9da,#1b2023);border-radius:6px}
+.resume{background:var(--panel);border:2px solid var(--brass);border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
 .mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
@@ -132,12 +133,20 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
   </div>
   <div id="side">
     <div class="tabs" id="tabs"><button data-k="ai" class="on">Gegen KI</button><button data-k="mp">Mehrspieler</button><button data-k="tut">Tutorial</button></div>
+    <div class="resume hidden" id="resumeBox"><div><b>Laufende Partie gefunden</b><div class="mut" id="resumeTxt"></div></div><div class="row" style="margin:0"><button class="main" id="bResume" style="width:auto">Fortsetzen</button><button id="bDiscard">Verwerfen</button></div></div>
     <div class="panel" id="setupPanel">
       <div id="aiSec">
         <h2>Gegner wählen</h2>
         <div class="row"><input type="range" id="lvl" min="1" max="100" value="1"><b id="lvlnum" style="font:700 22px Oswald;width:44px;text-align:right">1</b></div>
         <div class="lvlname" id="lvlname"></div><div class="mut" id="lvldesc"></div>
         <label class="row mut"><input type="checkbox" id="freeLvl"> Alle 100 Stufen frei wählbar (sonst nach Siegen freigeschaltet)</label>
+        <h2>Gespeicherte Partien</h2>
+        <div class="row"><select id="gameSel"></select><button id="bGLoad">Laden</button><button id="bGDel">Löschen</button></div>
+        <details><summary class="mut" style="cursor:pointer;margin:6px 0">Partie als Code auf ein anderes Gerät mitnehmen</summary>
+          <textarea id="gameCode" placeholder="Code einer gespeicherten Partie hier einfügen"></textarea>
+          <div class="row"><button id="bGExport">Code der Auswahl anzeigen</button><button id="bGCopy">Kopieren</button><button id="bGImport">Code laden</button></div>
+        </details>
+        <div class="mut" id="gameMsg"></div>
       </div>
       <div id="mpSec" class="hidden">
         <h2>Mehrspieler-Raum</h2>
@@ -171,6 +180,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
     </div>
     <div class="panel hidden" id="gamePanel">
       <div class="row" style="justify-content:space-between"><b class="lvlname" id="gLvl"></b><button id="bGiveUp">Aufgeben</button></div>
+      <div class="row" id="gSaveRow"><button id="bGSave">Partie speichern</button><span class="mut" id="gSaveMsg">Wird nach jedem Zug automatisch gesichert.</span></div>
       <div class="mpstat hidden" id="gNet"></div>
       <h2>Gefallene Einheiten</h2>
       <table class="fal" id="fallen"></table>
@@ -603,9 +613,9 @@ async function aiTurn(){
   if(c.alt&&ai.level<70&&rnd()<0.12){await sleep(t*0.5);const el=$('board').children[vIdx(c.alt.from)];if(el)el.classList.add('touch');await sleep(500);if(el)el.classList.remove('touch');t*=0.5;}
   await sleep(t);
   await doMove(c.mv);
-  if(st.over)endGame();else setStatus('Du bist am Zug.');
+  if(st.over)endGame();
 }
-async function playerMoveAI(mv){busy=true;await doMove(mv);if(st.over)endGame();else await aiTurn();busy=false;}
+async function playerMoveAI(mv){busy=true;await doMove(mv);if(st.over)endGame();else await aiTurn();busy=false;if(mode==='play'&&!st.over){autosave();setStatus('Du bist am Zug.');}}
 function showGameUI(title){
   mode='play';sel=-1;targets=[];lastMove=null;busy=false;giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';
   $('setupPanel').classList.add('hidden');$('tutPanel').classList.add('hidden');$('gamePanel').classList.remove('hidden');$('overlay').classList.add('hidden');
@@ -615,7 +625,8 @@ function startGame(){
   if(setup.some(x=>x===null))return;
   me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
-  render();renderInfo();say('start',true);setStatus('Du bist am Zug – wähle eine Figur.');
+  $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
+  render();renderInfo();say('start',true);setStatus('Du bist am Zug – wähle eine Figur.');autosave();
 }
 function overlay(title,why,extra,buttons){
   $('overlay').innerHTML=`<div class="fbox"><h2>${title}</h2><p>${why}</p>${extra||''}<div class="row" style="justify-content:center">${buttons.map(b=>`<button id="${b[0]}"${b[2]?' class="main" style="width:auto"':''}>${b[1]}</button>`).join('')}</div></div>`;
@@ -628,7 +639,7 @@ function reasonText(win,forfeit,oppForfeit){
   return'300 Züge ohne Schlag – Remis.';
 }
 function endGame(forfeit){
-  mode='over';render();
+  mode='over';clearAutosave();render();
   const win=!forfeit&&st.winner===me,draw=!forfeit&&st.winner===null;
   if(win){unlocked=Math.max(unlocked,Math.min(100,level+1));store.set('stratego.unlocked',unlocked);}
   if(!draw)say(win?'defeat':'victory',true);
@@ -643,13 +654,40 @@ function toSetup(){
   mode='setup';me=kind==='mp'&&mp.role?mp.role:'b';sel=-1;targets=[];
   $('overlay').classList.add('hidden');$('gamePanel').classList.add('hidden');$('tutPanel').classList.add('hidden');$('setupPanel').classList.remove('hidden');$('tabs').classList.remove('hidden');
   if(kind==='tut')setKind('ai');
-  renderLevel();renderPalette();render();setStatus('Stelle deine Armee auf (untere vier Reihen).');
+  renderLevel();renderPalette();render();renderResume();setStatus('Stelle deine Armee auf (untere vier Reihen).');
 }
 function renderStartBtn(){
   const b=$('bStart'),full=!setup.some(x=>x===null);
   if(kind==='mp'){b.textContent=mp.myReady?'Warte auf Gegner… (Bereit)':'Bereit';b.disabled=!full||!mp.peer||mp.myReady;}
   else{b.textContent='Spiel starten';b.disabled=!full;}
 }
+
+
+// ================= SPEICHERN / LADEN (KI-Partien) =================
+const SAVE_V=1;
+function snapshot(){return{v:SAVE_V,t:Date.now(),level,st:JSON.parse(JSON.stringify(st)),
+  ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat},
+  log:[...$('log').children].map(d=>d.textContent).slice(0,80),lastMove};}
+const fmtT=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
+function saveLabel(x){return`Stufe ${x.level} · Zug ${x.st.moves} · ${fmtT(x.t)}`;}
+function validSnap(x){return!!(x&&x.v===SAVE_V&&x.st&&Array.isArray(x.st.board)&&x.st.board.length===100&&x.ai&&x.st.captured&&x.st.hist&&x.level>=1&&x.level<=100);}
+function autosave(){if(kind!=='ai'||mode!=='play'||!st||st.over||!ai)return;store.set('stratego.autosave',snapshot());}
+function clearAutosave(){store.set('stratego.autosave',null);renderResume();}
+function renderResume(){const a=store.get('stratego.autosave',null),box=$('resumeBox');
+  if(validSnap(a)&&mode==='setup'){$('resumeTxt').textContent=saveLabel(a)+' · '+tierOf(a.level).name;box.classList.remove('hidden');}else box.classList.add('hidden');}
+function renderGameSaves(){const l=store.get('stratego.saves',[]).filter(validSnap);
+  $('gameSel').innerHTML=l.length?l.map((x,i)=>`<option value="${i}">${esc(x.name||saveLabel(x))}</option>`).join(''):'<option value="">– noch keine gespeichert –</option>';}
+function restore(x){
+  if(!validSnap(x))return false;
+  if(kind!=='ai')setKind('ai');level=x.level;renderLevel();me='b';
+  st=x.st;ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;
+  showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');$('gSaveRow').classList.remove('hidden');$('resumeBox').classList.add('hidden');
+  for(const t of[...(x.log||[])].reverse())addLog(String(t));lastMove=x.lastMove||null;
+  render();renderInfo();bubble(x.ai.level<40?'Ach, da bist du ja wieder!':'Weiter geht’s.');
+  if(st.turn==='r'){busy=true;aiTurn().then(()=>{busy=false;if(mode==='play'&&!st.over){autosave();setStatus('Du bist am Zug.');}});}else setStatus('Du bist am Zug.');
+  return true;}
+const enc=x=>btoa(unescape(encodeURIComponent(JSON.stringify(x))));
+const dec=c=>{try{return JSON.parse(decodeURIComponent(escape(atob(String(c).replace(/\s+/g,'')))));}catch(e){return null;}};
 
 // ================= MEHRSPIELER (Trystero + Metered TURN) =================
 /* TURN = Ausweich-Relay über Metered, falls keine Direktverbindung klappt
@@ -783,7 +821,7 @@ function startMP(){
     board[b]={id:b,side:op(),rank:null,moved:false,revealed:false,scoutMoved:false};}
   st={board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};ai=null;
   $('aiav').textContent='👤';$('ainame').textContent=mp.oppName;$('ailvl').textContent=`Mehrspieler · Raum ${mp.code}`;
-  showGameUI(`Gegen ${mp.oppName}`);$('gNet').classList.remove('hidden');mpStat(`Verbunden mit ${mp.oppName} · Raum ${mp.code}`);
+  showGameUI(`Gegen ${mp.oppName}`);$('gSaveRow').classList.add('hidden');$('gNet').classList.remove('hidden');mpStat(`Verbunden mit ${mp.oppName} · Raum ${mp.code}`);
   render();renderInfo();mpTurnStatus();
 }
 function mpTurnStatus(){if(mode!=='play')return;setStatus(st.turn===me?'Du bist am Zug.':`${mp.oppName} ist am Zug…`);}
@@ -884,7 +922,7 @@ function tutShow(){
   setStatus(s.e?'Du bist dran – folge der Anleitung.':'Tippe auf „Weiter“.');render();
 }
 function startTut(){
-  setKind('tut');$('setupPanel').classList.add('hidden');$('gamePanel').classList.add('hidden');$('tutPanel').classList.remove('hidden');$('overlay').classList.add('hidden');
+  setKind('tut');$('resumeBox').classList.add('hidden');$('setupPanel').classList.add('hidden');$('gamePanel').classList.add('hidden');$('tutPanel').classList.remove('hidden');$('overlay').classList.add('hidden');
   $('aiav').textContent='🎓';$('ainame').textContent='Ausbilderin';$('ailvl').textContent='Tutorial';tutStep=0;tutShow();
 }
 async function tutMove(mv){
@@ -948,13 +986,31 @@ $('mpCode').onkeydown=e=>{if(e.key==='Enter')mpJoin($('mpCode').value);};
 $('bLeave').onclick=()=>{mpLeave();me='b';render();};
 $('bLink').onclick=async()=>{let u=location.href;try{const x=new URL(location.href);x.searchParams.set('room',mp.code);u=x.toString();}catch(e){}
   try{await navigator.clipboard.writeText(u);mpStat('Einladungslink kopiert: '+u);}catch(e){mpStat('Link: '+u);}};
+
+const gmsg=t=>{$('gameMsg').textContent=t;};
+$('bGSave').onclick=()=>{if(kind!=='ai'||mode!=='play')return;if(busy){$('gSaveMsg').textContent='Speichern geht, sobald du am Zug bist.';return;}
+  const l=store.get('stratego.saves',[]).filter(validSnap),x=snapshot();x.name=saveLabel(x);l.unshift(x);while(l.length>20)l.pop();store.set('stratego.saves',l);
+  $('gSaveMsg').textContent='Gespeichert: '+x.name;renderGameSaves();};
+$('bGLoad').onclick=()=>{const l=store.get('stratego.saves',[]).filter(validSnap),x=l[+$('gameSel').value];if(!x)return gmsg('Keine Partie ausgewählt.');
+  restore(JSON.parse(JSON.stringify(x)));};
+$('bGDel').onclick=()=>{const l=store.get('stratego.saves',[]).filter(validSnap),i=+$('gameSel').value;if(!l[i])return;
+  if($('bGDel').dataset.arm!=='1'){$('bGDel').dataset.arm='1';$('bGDel').textContent='Sicher?';setTimeout(()=>{$('bGDel').dataset.arm='';$('bGDel').textContent='Löschen';},2500);return;}
+  l.splice(i,1);store.set('stratego.saves',l);$('bGDel').dataset.arm='';$('bGDel').textContent='Löschen';renderGameSaves();gmsg('Partie gelöscht.');};
+$('bGExport').onclick=()=>{const l=store.get('stratego.saves',[]).filter(validSnap),x=l[+$('gameSel').value];if(!x)return gmsg('Erst eine Partie speichern und auswählen.');$('gameCode').value=enc(x);gmsg('Code erzeugt – kopieren und auf dem anderen Gerät einfügen.');};
+$('bGCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('gameCode').value);gmsg('Code kopiert.');}catch(e){$('gameCode').select();gmsg('Markiert – bitte manuell kopieren.');}};
+$('bGImport').onclick=()=>{const x=dec($('gameCode').value);if(!validSnap(x))return gmsg('Ungültiger Partie-Code.');
+  const l=store.get('stratego.saves',[]).filter(validSnap);x.name=x.name||saveLabel(x);l.unshift(x);while(l.length>20)l.pop();store.set('stratego.saves',l);renderGameSaves();restore(JSON.parse(JSON.stringify(x)));};
+$('bResume').onclick=()=>{const a=store.get('stratego.autosave',null);if(!restore(a)){clearAutosave();}};
+$('bDiscard').onclick=()=>{if($('bDiscard').dataset.arm!=='1'){$('bDiscard').dataset.arm='1';$('bDiscard').textContent='Wirklich verwerfen?';setTimeout(()=>{$('bDiscard').dataset.arm='';$('bDiscard').textContent='Verwerfen';},2500);return;}
+  clearAutosave();};
+addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!busy)autosave();});
 $('mpName').value=store.get('stratego.name','');
 $('tNext').onclick=()=>{if(TUT[tutStep].last){toSetup();return;}tutStep=Math.min(TUT.length-1,tutStep+1);tutShow();};
 $('tBack').onclick=()=>{tutStep=Math.max(0,tutStep-1);tutShow();};
 $('tRetry').onclick=()=>{if(!busy)tutShow();};
 $('tExit').onclick=()=>{toSetup();};
 
-loadCode(PRESETS[0].code);renderSaved();renderLevel();renderPalette();render();
+loadCode(PRESETS[0].code);renderSaved();renderGameSaves();renderLevel();renderPalette();render();renderResume();
 try{const q=new URLSearchParams(location.search).get('room');if(q){setKind('mp');$('mpCode').value=q.toUpperCase();if(!store.get('stratego.tutSeen',0)){}mpJoin(q);}}catch(e){}
 if(!store.get('stratego.tutSeen',0)&&kind==='ai'){store.set('stratego.tutSeen',1);setStatus('Neu hier? Oben rechts gibt’s ein Tutorial.');}
 }
