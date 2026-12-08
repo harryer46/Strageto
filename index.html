@@ -146,6 +146,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .advice .ah{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:600 16px Oswald,sans-serif}
 .advice .ah span{font:400 12px Barlow,sans-serif;color:var(--mut)}
 .advice .lage{margin:6px 0;font-size:15px}
+.advice ol.plan{margin:6px 0 0;padding-left:20px}.advice ol.plan li{margin:6px 0;font-size:14.5px}
 .advice ul{margin:6px 0 0;padding-left:18px}.advice li{margin:5px 0;font-size:14.5px}
 .advice li.w{color:light-dark(#9a2b17,#f2a491)}.advice li.g{color:light-dark(#1f5a26,#9fd8a4)}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -233,7 +234,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
     </div>
     <div class="panel hidden" id="gamePanel">
       <div class="row" style="justify-content:space-between"><b class="lvlname" id="gLvl"></b><button id="bGiveUp">Aufgeben</button></div>
-      <div class="row"><button id="bAdvise" class="advbtn">🎖 Adjutant fragen</button><span class="mut" style="font-size:13px">Lage & Strategie – nur aus dem, was du gesehen hast.</span></div>
+      <div class="row"><button id="bAdvise" class="advbtn">🎖 Angriffsplan</button><span class="mut" style="font-size:13px">Der Adjutant plant – merken musst du selbst.</span></div>
       <div id="advice" class="advice hidden"></div>
       <div class="row" id="gSaveRow"><button id="bGSave">Partie speichern</button><span class="mut" id="gSaveMsg">Wird nach jedem Zug automatisch gesichert.</span></div>
       <div class="mpstat hidden" id="gNet"></div>
@@ -274,8 +275,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='1.8.0';
+const VERSION='1.8.1';
 const CHANGELOG=/*CL*/[
+ ["1.8.1","2026-12-08","Adjutant umgebaut zum Angriffsplaner: Stoßrichtung, Ablauf, Ziel und Rückendeckung – nur aus dem, was sichtbar ist. Kein Gedächtnis mehr für aufgedeckte Figuren."],
  ["1.8.0","2026-12-08","Adjutant: KI-Berater auf Knopfdruck – Lageeinschätzung, Gefahren, Chancen und Strategietipps, nur aus dem, was du selbst gesehen hast."],
  ["1.7.0","2026-12-08","Siegchance: im Vorteilsbalken, im Tooltip des Graphen und als eigene Kurve (Umschalter Vorteil/Siegchance). Berechnet aus bekannten Verlusten, kalibriert an 330 KI-Partien."],
  ["1.6.0","2026-12-08","Replay-Modus: jede beendete Partie Zug für Zug ansehen (Schieberegler, Abspielen, Pfeiltasten). Vorteilsgraph interaktiv – Werte pro Zug, Tippen springt ins Replay."],
@@ -691,7 +693,7 @@ async function doMove(mv){
   const aShow=visible(A0),dShow=!!D0&&visible(D0);
   const res=applyMove(st,mv);lastMove={from:mv.from,to:mv.to};
   if(!Array.isArray(st.adv))st.adv=[0];st.adv.push(matDiff(st,me));if(Array.isArray(st.wp))st.wp.push(winProb(st,me));if(Array.isArray(st.rec))st.rec.push({from:mv.from,to:mv.to});
-  const ev=kind==='ai'?aiObserve(ai,st,res):null;if(advisor&&kind!=='tut')aiObserve(advisor,st,res);sel=-1;targets=[];
+  const ev=kind==='ai'?aiObserve(ai,st,res):null;sel=-1;targets=[];
   if(res.target)addLog(fightText(res));else if(res.side!==me&&mdist(mv.from,mv.to)>1)addLog('Gegn. Aufklärer (2) zieht weit.');
   hide=new Set(res.target?[mv.from,mv.to]:[mv.to]);render();renderInfo();
   if(res.target)await animateFight(res,aShow,dShow);else await slide(res);
@@ -829,76 +831,76 @@ document.addEventListener('click',e=>{const w=e.target.closest&&e.target.closest
   const i=chartIdx(w,e.clientX);if(rp)rpJump(i);else startReplay(i);});
 
 
-// ================= ADJUTANT (Berater) =================
-// Kennt nur, was der Spieler gesehen hat (Kämpfe, weit gezogene Aufklärer) – eigener Beobachter mit perfektem Gedächtnis.
+// ================= ADJUTANT (Angriffsplaner) =================
+// Nutzt NUR, was jetzt sichtbar ist: Positionen auf dem Brett, eigene Figuren, Verlusttabelle.
+// Kein Gedächtnis für aufgedeckte/bewegte Figuren – er ersetzt nicht das Merken, er plant den Angriff.
 let advisor=null;
-function advisorInit(){advisor=makeAI(me,100);advisor.bluff=0;$('advice').classList.add('hidden');}
-function regionOf(i){const v=vIdx(i),c=v%10,r=rowOf(v);
-  const fl=c<=3?'auf der linken Flanke':c>=6?'auf der rechten Flanke':'in der Mitte';
-  const dp=r>=6?'in deiner Hälfte':r<=3?'tief beim Gegner':'im Mittelfeld';return fl+' '+dp;}
+function advisorInit(){advisor={};$('advice').classList.add('hidden');}
+const FLANKS=[{n:'linke Flanke',c:[0,1,2,3],lane:[0,1],gasse:'linke Gasse'},{n:'Mitte',c:[4,5],lane:[4,5],gasse:'mittlere Gasse'},{n:'rechte Flanke',c:[6,7,8,9],lane:[8,9],gasse:'rechte Gasse'}];
 const pct=x=>Math.round(x*100)+' %';
-function pBeats(d,rank){let p=0;for(const[r,pr]of d)if(isMovable(r)&&fight(r,rank)==='att')p+=pr;return p;}
 function adviseNow(){
   if(!advisor||!st)return;
-  const bel=beliefs(st,advisor),O=op(),b=st.board,wp=winProb(st,me),d=matDiff(st,me);
-  const tips=[];const add=(pr,t,cls)=>tips.push({pr,t,cls:cls||''});
-  const mine=[],theirs=[];for(let i=0;i<100;i++){const p=b[i];if(!p)continue;(p.side===me?mine:theirs).push([i,p]);}
+  const O=op(),b=st.board,wp=winProb(st,me),d=matDiff(st,me);
+  const at=(r,c)=>b[vIdx(r*10+c)];                       // Ansicht: du unten (Reihen 6–9), Gegner oben (0–3)
   const lostO={},lostM={};for(const r of st.captured[O])lostO[r]=(lostO[r]||0)+1;for(const r of st.captured[me])lostM[r]=(lostM[r]||0)+1;
-  let oppMovE=0;for(const[i,p]of theirs){let q=0;for(const[r,pr]of bel.get(p.id))if(isMovable(r))q+=pr;oppMovE+=q;}
-  const oppMov=Math.round(oppMovE),caps=st.captured.b.length+st.captured.r.length;
-  const phase=st.moves<30&&caps<8?'Eröffnung':(oppMov<=10||caps>=36?'Endspiel':'Mittelspiel');
-  // 1) Bedrohungen
-  let worst=null;
-  for(const[i,p]of mine){if(!isMovable(p.rank)||VAL[p.rank]<30)continue;
-    const t=threatTo(st,bel,advisor,p,i,p.revealed,-1);let pb=0;
-    for(const n of NB[i]){const e=b[n];if(e&&e.side===O)pb=Math.max(pb,pBeats(bel.get(e.id),p.rank));}
-    if(pb>=0.3&&t>=0.25*VAL[p.rank]&&(!worst||t>worst.t))worst={i,p,t,pb};}
-  if(worst)add(100+worst.t,`<b>Gefahr ${regionOf(worst.i)}:</b> Dein ${NAMES[worst.p.rank]} (${SHORT[worst.p.rank]})${worst.p.revealed?' ist enttarnt und':''} steht neben einer Figur, die ihn mit etwa ${pct(worst.pb)} schlagen würde. Zurückziehen oder mit einer stärkeren Figur decken.`,'w');
-  // 2) Gelegenheiten
-  let best=null;
-  for(const[i,p]of mine){if(!isMovable(p.rank))continue;
-    for(const n of NB[i]){const e=b[n];if(!e||e.side!==O)continue;const x=bel.get(e.id);let ev=0,pw=0;
-      for(const[r,pr]of x){const o=fight(p.rank,r);if(r===F){ev+=pr*1000;pw+=pr;}else if(o==='att'){ev+=pr*VAL[r];pw+=pr;}else if(o==='def')ev-=pr*VAL[p.rank];else ev+=pr*(VAL[r]-VAL[p.rank]);}
-      if(pw>=0.55&&ev>12&&(!best||ev>best.ev))best={i,p,ev,pw};}}
-  if(best)add(80+best.ev/10,`<b>Chance ${regionOf(best.i)}:</b> Dein ${NAMES[best.p.rank]} hat gegen eine benachbarte Figur gute Karten (Sieg ~${pct(best.pw)}).`,'g');
-  // 3) Feldmarschall / Spion / General
-  const oMarDead=(lostO[10]||0)>=1,mMarDead=(lostM[10]||0)>=1,oSpyDead=(lostO[1]||0)>=1,mSpyDead=(lostM[1]||0)>=1;
-  const find=r=>mine.find(([i,p])=>p.rank===r);
-  const myMar=find(10),myGen=find(9),mySpy=find(1);
-  if(oMarDead&&myGen&&!mMarDead)add(70,'Der gegnerische Feldmarschall ist gefallen – <b>dein General ist jetzt praktisch unschlagbar</b> (nur dein eigener Feldmarschall ist stärker). Setz ihn aktiv ein.');
-  else if(oMarDead&&myMar)add(72,'Der gegnerische Feldmarschall ist gefallen und dein Feldmarschall lebt: <b>Er ist jetzt die stärkste Figur auf dem Brett.</b> Nur Bomben und der Spion können ihn noch aufhalten.');
-  if(myMar&&myMar[1].revealed&&!oSpyDead&&!mMarDead)add(75,'Dein Feldmarschall ist <b>enttarnt</b> und der gegnerische Spion lebt noch. Halte unbekannte Figuren von ihm fern – greift der Spion an, ist er verloren.','w');
-  else if(myMar&&!myMar[1].moved&&phase!=='Eröffnung'&&!oMarDead)add(30,'Dein Feldmarschall ist noch völlig verborgen – das ist Gold wert. Setz ihn erst ein, wenn sich damit etwas Großes gewinnen lässt.');
-  if(mySpy&&!oMarDead&&myGen&&mdist(mySpy[0],myGen[0])>3)add(45,'Dein Spion steht weit weg von deinem General. Zusammen sind sie eine Falle für den gegnerischen Feldmarschall – bring sie näher zusammen.');
-  if(!oMarDead&&mySpy){for(const[i,p]of theirs){const x=bel.get(p.id);if(x.length===1&&x[0][0]===10){add(65,`Du weißt, wo der gegnerische Feldmarschall steht (${regionOf(i)}). Bring deinen Spion in Lauerstellung – er muss selbst angreifen, um zu gewinnen.`,'g');break;}}}
-  // 4) Fahne & Endspiel
-  const myFlag=mine.find(([i,p])=>p.rank===F);
-  if(myFlag){const near=theirs.filter(([i,p])=>p.moved&&mdist(i,myFlag[0])<=3).length;if(near)add(90,`<b>Achtung:</b> ${near===1?'Eine gegnerische Figur ist':near+' gegnerische Figuren sind'} nah an deiner Fahne. Stell eine starke Figur in den Weg.`,'w');}
-  const myMin=5-(lostM[3]||0),oMin=5-(lostO[3]||0);
-  if(phase!=='Eröffnung'&&myMin<=2&&myMin>0)add(50,`Du hast nur noch ${myMin} Mineur${myMin>1?'e':''}. Schone ${myMin>1?'sie':'ihn'} – ohne Mineur kommst du nicht an eine Fahne hinter Bomben.`,'w');
-  if(myMin===0)add(60,'Du hast keine Mineure mehr. Gewinnen kannst du nur noch, wenn die gegnerische Fahne nicht komplett von Bomben umgeben ist – oder indem der Gegner keine beweglichen Figuren mehr hat.','w');
-  if(phase==='Endspiel'||st.moves>120){let fl=-1,fp=0;for(const[i,p]of theirs){const x=bel.get(p.id).find(y=>y[0]===F);if(x&&x[1]>fp){fp=x[1];fl=i;}}
-    if(fl>=0&&fp>=0.12)add(55,`Meine Vermutung zur gegnerischen Fahne: am ehesten ${regionOf(fl)} (Wahrscheinlichkeit für die wahrscheinlichste Figur ~${pct(fp)}). Unbewegte Figuren dort mit Mineuren prüfen.`);}
-  // 5) Information
-  const myRev=mine.filter(([i,p])=>p.revealed&&isMovable(p.rank)).length,known=theirs.filter(([i,p])=>bel.get(p.id).length===1).length;
-  if(myRev>=known+4)add(40,`Informationslage: Der Gegner kennt ${myRev} deiner Figuren, du nur ${known} von seinen. Bewege weniger verschiedene Figuren und setz Aufklärer gezielt auf <b>bewegte</b> unbekannte Figuren an.`);
-  else if(known>=myRev+4)add(25,`Informationsvorsprung: Du kennst ${known} gegnerische Figuren, er nur ${myRev} von deinen. Nutze das für gezielte Angriffe.`,'g');
-  const myScouts=8-(lostM[2]||0),movedUnknown=theirs.filter(([i,p])=>p.moved&&bel.get(p.id).length>1).length;
-  if(myScouts>=3&&movedUnknown>=4&&phase!=='Eröffnung')add(35,`Der Gegner hat ${movedUnknown} bewegte, noch unbekannte Figuren – dort stecken meist die großen Ränge. Ein Aufklärer auf eine davon kann viel klären.`);
-  // 6) Gesamtstrategie
-  if(wp>=0.62)add(38,'Du führst: <b>Tausche gleiche Ränge</b> und vereinfache – jeder 1:1-Tausch vergrößert deinen Vorsprung.');
-  else if(wp<=0.38)add(38,'Du liegst hinten: <b>Meide Tausche</b>. Setz auf Bluffs mit unbekannten kleinen Figuren und auf Information – ein entdeckter Feldmarschall des Gegners kann alles drehen.');
-  else if(phase!=='Eröffnung'){const blf=mine.some(([i,p])=>!p.revealed&&isMovable(p.rank)&&p.rank<=5);if(blf)add(20,'Ausgeglichen: Ein Bluff kann den Ausschlag geben. Lass einen unbekannten kleinen Stein selbstbewusst auf eine bekannte mittlere Figur zugehen – oft weicht sie aus.');}
-  if(phase==='Eröffnung'){add(28,'Eröffnung: Bewege nur wenige verschiedene Figuren. Jede bewegte Figur verrät, dass sie keine Bombe ist.');add(22,'Nutze die drei Gassen zwischen den Seen – wer sie mit einer unbekannten Figur sperrt, bindet mehrere gegnerische.');}
-  tips.sort((a,c)=>c.pr-a.pr);
+  const left=(L,r)=>INIT[r]-(L[r]||0);
+  // Restbestand des Gegners (öffentlich aus der Verlusttabelle)
+  let oCnt=0,oVal=0,oMovLeft=0;for(const r of RANKS){const n=left(lostO,r);oCnt+=n;if(r!==F&&r!==B){oVal+=n*VAL[r];oMovLeft+=n;}}
+  const oAvg=oMovLeft?oVal/oCnt:0,caps=st.captured.b.length+st.captured.r.length;
+  const phase=st.moves<30&&caps<8?'Eröffnung':(oMovLeft<=10||caps>=36?'Endspiel':'Mittelspiel');
+  // Flanken bewerten
+  const fl=FLANKS.map(f=>{
+    let mine=0,mineVal=0,enemy=0,enemyFront=0,laneFree=true,laneEnemy=false,best=null,scouts=0,miners=0;
+    for(let r=0;r<10;r++)for(const c of f.c){const p=at(r,c);if(!p)continue;
+      if(p.side===me){if(isMovable(p.rank)&&r>=3){mine++;if(p.rank!==SPY)mineVal+=VAL[p.rank];
+          if(p.rank===SCOUT)scouts++;if(p.rank===MINER)miners++;
+          if(p.rank>=5&&p.rank<=8&&(!best||p.rank>best.rank))best=p;}}
+      else{if(r<=5)enemy++;if(r>=2&&r<=5)enemyFront++;}}
+    for(const c of f.lane)for(const r of[4,5]){const p=at(r,c);if(p){laneFree=false;if(p.side===O)laneEnemy=true;}}
+    const score=mineVal/(1+enemy*oAvg*0.06)+(laneFree?25:0)-(laneEnemy?15:0);
+    return{...f,mine,mineVal,enemy,enemyFront,laneFree,laneEnemy,best,scouts,miners,score};});
+  const target=[...fl].sort((x,y)=>y.score-x.score)[0];
+  const weakest=[...fl].sort((x,y)=>x.enemy/x.c.length-y.enemy/y.c.length)[0];
+  // Wo steht die Fahne vermutlich? Nur Form der Aufstellung: hintere Reihe, dicht umbaut, Ecken
+  let flagGuess=null,backOcc=0;for(let r=0;r<2;r++)for(let c=0;c<10;c++){const p=at(r,c);if(p&&p.side===O)backOcc++;}
+  if(backOcc<=17)for(let c=0;c<10;c++){const p=at(0,c);if(!p||p.side!==O)continue;
+    let sc=2+(c===0||c===9?1.2:0);for(const[dr,dc]of[[0,-1],[0,1],[1,0]]){const q=at(dr,c+dc);if(c+dc>=0&&c+dc<=9&&q&&q.side===O)sc+=1;}
+    if(!flagGuess||sc>flagGuess.sc)flagGuess={c,sc};}
+  const flName=c=>c<=3?'hinten links':c>=6?'hinten rechts':'hinten in der Mitte';
+  // Eigene Kräfte (sichtbar)
+  const mineAll=[];for(let i=0;i<100;i++){const p=b[i];if(p&&p.side===me)mineAll.push([i,p]);}
+  const has=r=>mineAll.some(([i,p])=>p.rank===r);
+  const myScouts=left(lostM,SCOUT),myMin=left(lostM,MINER),oMarDead=left(lostO,10)===0,oGenDead=left(lostO,9)===0,oSpyDead=left(lostO,SPY)===0;
+  const myFlag=mineAll.find(([i,p])=>p.rank===F);
+  let homeThreat=0;if(myFlag)for(let i=0;i<100;i++){const p=b[i];if(p&&p.side===O&&mdist(i,myFlag[0])<=3)homeThreat++;}
+  // Plan zusammenbauen
+  const steps=[];
+  steps.push(`<b>Stoßrichtung: ${target.n}.</b> Dort hast du ${target.mine} angriffsfähige Figur${target.mine===1?'':'en'}, der Gegner zeigt in seiner Hälfte und im Mittelfeld ${target.enemy} Stein${target.enemy===1?'':'e'}`+(target.laneFree?`, und die ${target.gasse} ist frei.`:target.laneEnemy?`. Die ${target.gasse} ist von ihm besetzt – erst freikämpfen.`:`. Die ${target.gasse} ist von dir selbst verstellt – mach sie auf.`));
+  if(weakest.n!==target.n&&weakest.enemy<target.enemy)steps.push(`Am dünnsten besetzt ist beim Gegner die <b>${weakest.n}</b>. Wenn du dort Kräfte hinverlagern kannst, lohnt sich ein Seitenwechsel.`);
+  const lead=target.best?`${NAMES[target.best.rank]} (${target.best.rank})`:'eine mittlere Figur (5–8)';
+  const scoutTxt=myScouts>0?'Schick zuerst einen <b>Aufklärer</b> durch die Gasse, um die vorderste Figur aufzudecken':'Ohne Aufklärer: teste die vorderste Figur mit einem <b>Feldwebel oder Leutnant</b>';
+  steps.push(`<b>Ablauf:</b> ${scoutTxt}. Dann rückt ${lead} als Stoßkeil nach. ${has(9)&&!oMarDead?'Halte den General eine Reihe dahinter als Rückendeckung – mit dem Spion in der Nähe.':has(9)?'Der gegnerische Feldmarschall ist gefallen: Dein <b>General kann den Angriff selbst anführen</b>.':'Sichere den Stoßkeil mit einer zweiten starken Figur ab.'}`);
+  if(myMin>0)steps.push(`<b>Mineure</b> (${myMin} übrig) folgen in zweiter Linie. Sie kommen erst nach vorne, wenn du ${flagGuess?`die dicht besetzte Ecke ${flName(flagGuess.c)}`:'die hintere Reihe'} erreichst – dort stehen typischerweise Bomben.`);
+  else steps.push('Du hast <b>keine Mineure</b> mehr: Greif nur Ziele an, die nicht von Bomben umgeben sein können – oder zermürbe seine beweglichen Figuren.');
+  if(!flagGuess)steps.push('<b>Ziel:</b> Noch keine Spur der Fahne – seine hinteren Reihen sind geschlossen. Erst wenn dort Lücken entstehen, verrät die Form etwas.');
+  if(flagGuess)steps.push(`<b>Ziel:</b> Die Aufstellung ist ${flName(flagGuess.c)} am dichtesten geschlossen – ein typischer Platz für die Fahne. Ein Beweis ist das nicht: Gute Spieler bauen dort auch Attrappen.`);
+  if(homeThreat)steps.push(`<b>Rückendeckung:</b> ${homeThreat===1?'Eine gegnerische Figur steht':homeThreat+' gegnerische Figuren stehen'} nah an deiner Fahne. Lass mindestens eine starke Figur zu Hause.`);
+  // Lage + Leitlinie
   const lage=wp>=0.75?'Klare Führung':wp>=0.58?'Leichter Vorteil für dich':wp>0.42?'Ausgeglichene Lage':wp>0.25?'Leichter Nachteil':'Schwierige Lage';
   const mat=Math.abs(d)<5?'Material ausgeglichen':(d>0?'Du ':'Gegner ')+'+'+fmtAdv(d)+' Material';
-  $('advice').innerHTML=`<div class="ah">🎖 Lagebericht <span>Stand Zug ${st.moves} · ${phase}</span></div>
-    <div class="lage"><b>${lage}</b> – Siegchance ${pct(wp)}, ${mat}. Der Gegner hat noch ${oppMov} bewegliche Figur${oppMov===1?'':'en'} (geschätzt).</div>
-    <ul>${tips.slice(0,4).map(x=>`<li class="${x.cls}">${x.t}</li>`).join('')||'<li>Keine akuten Punkte – halte deine Stellung und sammle Informationen.</li>'}</ul>`;
+  let leit='';
+  if(phase==='Eröffnung')leit='Eröffnung: Noch nicht mit allem nach vorne – ein gezielter Stoß auf einer Flanke verrät weniger als viele kleine Züge überall.';
+  else if(phase==='Endspiel')leit=`Endspiel: Der Gegner hat laut Verlusttabelle nur noch ${oMovLeft} bewegliche Figur${oMovLeft===1?'':'en'}. Jetzt zählen Mineure und das gezielte Abklopfen der hinteren Reihe.`;
+  else if(wp>=0.62)leit='Du führst: Greif dort an, wo du tauschen kannst – jeder gleichwertige Tausch bringt dich dem Sieg näher.';
+  else if(wp<=0.38)leit='Du liegst hinten: Kein Großangriff. Ein überraschender Stoß mit unbekannten Figuren auf die schwächste Flanke ist deine beste Chance.';
+  else leit='Ausgeglichen: Konzentrier deine Kräfte auf eine Flanke statt sie zu verteilen – Übermacht an einer Stelle schlägt Gleichstand überall.';
+  if(!oSpyDead&&!oMarDead&&has(10))leit+=' Den Feldmarschall nicht als Speerspitze nehmen, solange der gegnerische Spion lebt.';
+  $('advice').innerHTML=`<div class="ah">🎖 Angriffsplan <span>Stand Zug ${st.moves} · ${phase}</span></div>
+    <div class="lage"><b>${lage}</b> – Siegchance ${pct(wp)}, ${mat}.</div>
+    <div class="lage">${leit}</div>
+    <ol class="plan">${steps.slice(0,6).map(x=>`<li>${x}</li>`).join('')}</ol>`;
   $('advice').classList.remove('hidden');
 }
-
 // ================= KI-MODUS =================
 async function aiTurn(){
   setStatus(`${tierOf(ai.level).name} denkt nach…`);
@@ -1003,7 +1005,6 @@ setInterval(()=>{if(updV&&$('autoUpd').checked&&canAutoReload())doUpdate();},250
 const SAVE_V=1;
 function snapshot(){return{v:SAVE_V,t:Date.now(),level,st:JSON.parse(JSON.stringify(st)),
   ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat},
-  advm:advisor?{mem:[...advisor.mem],hints:[...advisor.hints]}:null,
   log:[...$('log').children].map(d=>d.textContent).slice(0,80),lastMove};}
 const fmtT=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
 function saveLabel(x){return`Stufe ${x.level} · Zug ${x.st.moves} · ${fmtT(x.t)}`;}
@@ -1017,7 +1018,7 @@ function renderGameSaves(){const l=store.get('stratego.saves',[]).filter(validSn
 function restore(x){
   if(!validSnap(x))return false;
   if(kind!=='ai')setKind('ai');level=x.level;renderLevel();me='b';
-  st=x.st;me='b';advisorInit();if(x.advm){advisor.mem=new Map(x.advm.mem||[]);advisor.hints=new Map(x.advm.hints||[]);}ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;
+  st=x.st;me='b';advisorInit();ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');$('gSaveRow').classList.remove('hidden');$('resumeBox').classList.add('hidden');
   for(const t of[...(x.log||[])].reverse())addLog(String(t));lastMove=x.lastMove||null;
   render();renderInfo();bubble(x.ai.level<40?'Ach, da bist du ja wieder!':'Weiter geht’s.');
