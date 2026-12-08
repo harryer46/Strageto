@@ -141,6 +141,13 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .acmode button{min-height:28px;padding:2px 8px;font-size:12px;border:0;border-radius:0}
 .acmode button.on{background:var(--brass);color:#1d1a10}
 .ach{align-items:center;flex-wrap:wrap}
+.advbtn{background:#2d4f86;color:#fff;border-color:#2d4f86}
+.advice{border:1px solid var(--line);border-left:4px solid #2d4f86;border-radius:10px;padding:10px 12px;margin:6px 0 10px;background:light-dark(#f2f5fb,#1c2430)}
+.advice .ah{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:600 16px Oswald,sans-serif}
+.advice .ah span{font:400 12px Barlow,sans-serif;color:var(--mut)}
+.advice .lage{margin:6px 0;font-size:15px}
+.advice ul{margin:6px 0 0;padding-left:18px}.advice li{margin:5px 0;font-size:14.5px}
+.advice li.w{color:light-dark(#9a2b17,#f2a491)}.advice li.g{color:light-dark(#1f5a26,#9fd8a4)}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
 .mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
@@ -226,6 +233,8 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
     </div>
     <div class="panel hidden" id="gamePanel">
       <div class="row" style="justify-content:space-between"><b class="lvlname" id="gLvl"></b><button id="bGiveUp">Aufgeben</button></div>
+      <div class="row"><button id="bAdvise" class="advbtn">🎖 Adjutant fragen</button><span class="mut" style="font-size:13px">Lage & Strategie – nur aus dem, was du gesehen hast.</span></div>
+      <div id="advice" class="advice hidden"></div>
       <div class="row" id="gSaveRow"><button id="bGSave">Partie speichern</button><span class="mut" id="gSaveMsg">Wird nach jedem Zug automatisch gesichert.</span></div>
       <div class="mpstat hidden" id="gNet"></div>
       <div class="adv" title="Materialvorteil nach Figurenwerten (nur bekannte Verluste)"><div class="advhd"><span>Du</span><b id="advL">Ausgeglichen</b><span>Gegner</span></div><div class="advbar"><i id="advB"></i><s></s></div></div>
@@ -265,8 +274,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='1.7.0';
+const VERSION='1.8.0';
 const CHANGELOG=/*CL*/[
+ ["1.8.0","2026-12-08","Adjutant: KI-Berater auf Knopfdruck – Lageeinschätzung, Gefahren, Chancen und Strategietipps, nur aus dem, was du selbst gesehen hast."],
  ["1.7.0","2026-12-08","Siegchance: im Vorteilsbalken, im Tooltip des Graphen und als eigene Kurve (Umschalter Vorteil/Siegchance). Berechnet aus bekannten Verlusten, kalibriert an 330 KI-Partien."],
  ["1.6.0","2026-12-08","Replay-Modus: jede beendete Partie Zug für Zug ansehen (Schieberegler, Abspielen, Pfeiltasten). Vorteilsgraph interaktiv – Werte pro Zug, Tippen springt ins Replay."],
  ["1.5.0","2026-12-08","Graph bei Spielende: Vorteil (blau/rot) über alle Züge, mit größtem Vorsprung und Rückstand."],
@@ -681,7 +691,7 @@ async function doMove(mv){
   const aShow=visible(A0),dShow=!!D0&&visible(D0);
   const res=applyMove(st,mv);lastMove={from:mv.from,to:mv.to};
   if(!Array.isArray(st.adv))st.adv=[0];st.adv.push(matDiff(st,me));if(Array.isArray(st.wp))st.wp.push(winProb(st,me));if(Array.isArray(st.rec))st.rec.push({from:mv.from,to:mv.to});
-  const ev=kind==='ai'?aiObserve(ai,st,res):null;sel=-1;targets=[];
+  const ev=kind==='ai'?aiObserve(ai,st,res):null;if(advisor&&kind!=='tut')aiObserve(advisor,st,res);sel=-1;targets=[];
   if(res.target)addLog(fightText(res));else if(res.side!==me&&mdist(mv.from,mv.to)>1)addLog('Gegn. Aufklärer (2) zieht weit.');
   hide=new Set(res.target?[mv.from,mv.to]:[mv.to]);render();renderInfo();
   if(res.target)await animateFight(res,aShow,dShow);else await slide(res);
@@ -818,6 +828,77 @@ document.addEventListener('pointerleave',()=>document.querySelectorAll('.acw .ac
 document.addEventListener('click',e=>{const w=e.target.closest&&e.target.closest('.acw');if(!w||!replayOK())return;
   const i=chartIdx(w,e.clientX);if(rp)rpJump(i);else startReplay(i);});
 
+
+// ================= ADJUTANT (Berater) =================
+// Kennt nur, was der Spieler gesehen hat (Kämpfe, weit gezogene Aufklärer) – eigener Beobachter mit perfektem Gedächtnis.
+let advisor=null;
+function advisorInit(){advisor=makeAI(me,100);advisor.bluff=0;$('advice').classList.add('hidden');}
+function regionOf(i){const v=vIdx(i),c=v%10,r=rowOf(v);
+  const fl=c<=3?'auf der linken Flanke':c>=6?'auf der rechten Flanke':'in der Mitte';
+  const dp=r>=6?'in deiner Hälfte':r<=3?'tief beim Gegner':'im Mittelfeld';return fl+' '+dp;}
+const pct=x=>Math.round(x*100)+' %';
+function pBeats(d,rank){let p=0;for(const[r,pr]of d)if(isMovable(r)&&fight(r,rank)==='att')p+=pr;return p;}
+function adviseNow(){
+  if(!advisor||!st)return;
+  const bel=beliefs(st,advisor),O=op(),b=st.board,wp=winProb(st,me),d=matDiff(st,me);
+  const tips=[];const add=(pr,t,cls)=>tips.push({pr,t,cls:cls||''});
+  const mine=[],theirs=[];for(let i=0;i<100;i++){const p=b[i];if(!p)continue;(p.side===me?mine:theirs).push([i,p]);}
+  const lostO={},lostM={};for(const r of st.captured[O])lostO[r]=(lostO[r]||0)+1;for(const r of st.captured[me])lostM[r]=(lostM[r]||0)+1;
+  let oppMovE=0;for(const[i,p]of theirs){let q=0;for(const[r,pr]of bel.get(p.id))if(isMovable(r))q+=pr;oppMovE+=q;}
+  const oppMov=Math.round(oppMovE),caps=st.captured.b.length+st.captured.r.length;
+  const phase=st.moves<30&&caps<8?'Eröffnung':(oppMov<=10||caps>=36?'Endspiel':'Mittelspiel');
+  // 1) Bedrohungen
+  let worst=null;
+  for(const[i,p]of mine){if(!isMovable(p.rank)||VAL[p.rank]<30)continue;
+    const t=threatTo(st,bel,advisor,p,i,p.revealed,-1);let pb=0;
+    for(const n of NB[i]){const e=b[n];if(e&&e.side===O)pb=Math.max(pb,pBeats(bel.get(e.id),p.rank));}
+    if(pb>=0.3&&t>=0.25*VAL[p.rank]&&(!worst||t>worst.t))worst={i,p,t,pb};}
+  if(worst)add(100+worst.t,`<b>Gefahr ${regionOf(worst.i)}:</b> Dein ${NAMES[worst.p.rank]} (${SHORT[worst.p.rank]})${worst.p.revealed?' ist enttarnt und':''} steht neben einer Figur, die ihn mit etwa ${pct(worst.pb)} schlagen würde. Zurückziehen oder mit einer stärkeren Figur decken.`,'w');
+  // 2) Gelegenheiten
+  let best=null;
+  for(const[i,p]of mine){if(!isMovable(p.rank))continue;
+    for(const n of NB[i]){const e=b[n];if(!e||e.side!==O)continue;const x=bel.get(e.id);let ev=0,pw=0;
+      for(const[r,pr]of x){const o=fight(p.rank,r);if(r===F){ev+=pr*1000;pw+=pr;}else if(o==='att'){ev+=pr*VAL[r];pw+=pr;}else if(o==='def')ev-=pr*VAL[p.rank];else ev+=pr*(VAL[r]-VAL[p.rank]);}
+      if(pw>=0.55&&ev>12&&(!best||ev>best.ev))best={i,p,ev,pw};}}
+  if(best)add(80+best.ev/10,`<b>Chance ${regionOf(best.i)}:</b> Dein ${NAMES[best.p.rank]} hat gegen eine benachbarte Figur gute Karten (Sieg ~${pct(best.pw)}).`,'g');
+  // 3) Feldmarschall / Spion / General
+  const oMarDead=(lostO[10]||0)>=1,mMarDead=(lostM[10]||0)>=1,oSpyDead=(lostO[1]||0)>=1,mSpyDead=(lostM[1]||0)>=1;
+  const find=r=>mine.find(([i,p])=>p.rank===r);
+  const myMar=find(10),myGen=find(9),mySpy=find(1);
+  if(oMarDead&&myGen&&!mMarDead)add(70,'Der gegnerische Feldmarschall ist gefallen – <b>dein General ist jetzt praktisch unschlagbar</b> (nur dein eigener Feldmarschall ist stärker). Setz ihn aktiv ein.');
+  else if(oMarDead&&myMar)add(72,'Der gegnerische Feldmarschall ist gefallen und dein Feldmarschall lebt: <b>Er ist jetzt die stärkste Figur auf dem Brett.</b> Nur Bomben und der Spion können ihn noch aufhalten.');
+  if(myMar&&myMar[1].revealed&&!oSpyDead&&!mMarDead)add(75,'Dein Feldmarschall ist <b>enttarnt</b> und der gegnerische Spion lebt noch. Halte unbekannte Figuren von ihm fern – greift der Spion an, ist er verloren.','w');
+  else if(myMar&&!myMar[1].moved&&phase!=='Eröffnung'&&!oMarDead)add(30,'Dein Feldmarschall ist noch völlig verborgen – das ist Gold wert. Setz ihn erst ein, wenn sich damit etwas Großes gewinnen lässt.');
+  if(mySpy&&!oMarDead&&myGen&&mdist(mySpy[0],myGen[0])>3)add(45,'Dein Spion steht weit weg von deinem General. Zusammen sind sie eine Falle für den gegnerischen Feldmarschall – bring sie näher zusammen.');
+  if(!oMarDead&&mySpy){for(const[i,p]of theirs){const x=bel.get(p.id);if(x.length===1&&x[0][0]===10){add(65,`Du weißt, wo der gegnerische Feldmarschall steht (${regionOf(i)}). Bring deinen Spion in Lauerstellung – er muss selbst angreifen, um zu gewinnen.`,'g');break;}}}
+  // 4) Fahne & Endspiel
+  const myFlag=mine.find(([i,p])=>p.rank===F);
+  if(myFlag){const near=theirs.filter(([i,p])=>p.moved&&mdist(i,myFlag[0])<=3).length;if(near)add(90,`<b>Achtung:</b> ${near===1?'Eine gegnerische Figur ist':near+' gegnerische Figuren sind'} nah an deiner Fahne. Stell eine starke Figur in den Weg.`,'w');}
+  const myMin=5-(lostM[3]||0),oMin=5-(lostO[3]||0);
+  if(phase!=='Eröffnung'&&myMin<=2&&myMin>0)add(50,`Du hast nur noch ${myMin} Mineur${myMin>1?'e':''}. Schone ${myMin>1?'sie':'ihn'} – ohne Mineur kommst du nicht an eine Fahne hinter Bomben.`,'w');
+  if(myMin===0)add(60,'Du hast keine Mineure mehr. Gewinnen kannst du nur noch, wenn die gegnerische Fahne nicht komplett von Bomben umgeben ist – oder indem der Gegner keine beweglichen Figuren mehr hat.','w');
+  if(phase==='Endspiel'||st.moves>120){let fl=-1,fp=0;for(const[i,p]of theirs){const x=bel.get(p.id).find(y=>y[0]===F);if(x&&x[1]>fp){fp=x[1];fl=i;}}
+    if(fl>=0&&fp>=0.12)add(55,`Meine Vermutung zur gegnerischen Fahne: am ehesten ${regionOf(fl)} (Wahrscheinlichkeit für die wahrscheinlichste Figur ~${pct(fp)}). Unbewegte Figuren dort mit Mineuren prüfen.`);}
+  // 5) Information
+  const myRev=mine.filter(([i,p])=>p.revealed&&isMovable(p.rank)).length,known=theirs.filter(([i,p])=>bel.get(p.id).length===1).length;
+  if(myRev>=known+4)add(40,`Informationslage: Der Gegner kennt ${myRev} deiner Figuren, du nur ${known} von seinen. Bewege weniger verschiedene Figuren und setz Aufklärer gezielt auf <b>bewegte</b> unbekannte Figuren an.`);
+  else if(known>=myRev+4)add(25,`Informationsvorsprung: Du kennst ${known} gegnerische Figuren, er nur ${myRev} von deinen. Nutze das für gezielte Angriffe.`,'g');
+  const myScouts=8-(lostM[2]||0),movedUnknown=theirs.filter(([i,p])=>p.moved&&bel.get(p.id).length>1).length;
+  if(myScouts>=3&&movedUnknown>=4&&phase!=='Eröffnung')add(35,`Der Gegner hat ${movedUnknown} bewegte, noch unbekannte Figuren – dort stecken meist die großen Ränge. Ein Aufklärer auf eine davon kann viel klären.`);
+  // 6) Gesamtstrategie
+  if(wp>=0.62)add(38,'Du führst: <b>Tausche gleiche Ränge</b> und vereinfache – jeder 1:1-Tausch vergrößert deinen Vorsprung.');
+  else if(wp<=0.38)add(38,'Du liegst hinten: <b>Meide Tausche</b>. Setz auf Bluffs mit unbekannten kleinen Figuren und auf Information – ein entdeckter Feldmarschall des Gegners kann alles drehen.');
+  else if(phase!=='Eröffnung'){const blf=mine.some(([i,p])=>!p.revealed&&isMovable(p.rank)&&p.rank<=5);if(blf)add(20,'Ausgeglichen: Ein Bluff kann den Ausschlag geben. Lass einen unbekannten kleinen Stein selbstbewusst auf eine bekannte mittlere Figur zugehen – oft weicht sie aus.');}
+  if(phase==='Eröffnung'){add(28,'Eröffnung: Bewege nur wenige verschiedene Figuren. Jede bewegte Figur verrät, dass sie keine Bombe ist.');add(22,'Nutze die drei Gassen zwischen den Seen – wer sie mit einer unbekannten Figur sperrt, bindet mehrere gegnerische.');}
+  tips.sort((a,c)=>c.pr-a.pr);
+  const lage=wp>=0.75?'Klare Führung':wp>=0.58?'Leichter Vorteil für dich':wp>0.42?'Ausgeglichene Lage':wp>0.25?'Leichter Nachteil':'Schwierige Lage';
+  const mat=Math.abs(d)<5?'Material ausgeglichen':(d>0?'Du ':'Gegner ')+'+'+fmtAdv(d)+' Material';
+  $('advice').innerHTML=`<div class="ah">🎖 Lagebericht <span>Stand Zug ${st.moves} · ${phase}</span></div>
+    <div class="lage"><b>${lage}</b> – Siegchance ${pct(wp)}, ${mat}. Der Gegner hat noch ${oppMov} bewegliche Figur${oppMov===1?'':'en'} (geschätzt).</div>
+    <ul>${tips.slice(0,4).map(x=>`<li class="${x.cls}">${x.t}</li>`).join('')||'<li>Keine akuten Punkte – halte deine Stellung und sammle Informationen.</li>'}</ul>`;
+  $('advice').classList.remove('hidden');
+}
+
 // ================= KI-MODUS =================
 async function aiTurn(){
   setStatus(`${tierOf(ai.level).name} denkt nach…`);
@@ -839,7 +920,7 @@ function showGameUI(title){
 function startGame(){
   if(setup.some(x=>x===null))return;
   const flipped=maybeRandMirror();
-  me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];
+  me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
   render();renderInfo();say('start',true);setStatus(flipped?'Aufstellung wurde zufällig gespiegelt. Du bist am Zug.':'Du bist am Zug – wähle eine Figur.');autosave();
@@ -922,6 +1003,7 @@ setInterval(()=>{if(updV&&$('autoUpd').checked&&canAutoReload())doUpdate();},250
 const SAVE_V=1;
 function snapshot(){return{v:SAVE_V,t:Date.now(),level,st:JSON.parse(JSON.stringify(st)),
   ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat},
+  advm:advisor?{mem:[...advisor.mem],hints:[...advisor.hints]}:null,
   log:[...$('log').children].map(d=>d.textContent).slice(0,80),lastMove};}
 const fmtT=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
 function saveLabel(x){return`Stufe ${x.level} · Zug ${x.st.moves} · ${fmtT(x.t)}`;}
@@ -935,7 +1017,7 @@ function renderGameSaves(){const l=store.get('stratego.saves',[]).filter(validSn
 function restore(x){
   if(!validSnap(x))return false;
   if(kind!=='ai')setKind('ai');level=x.level;renderLevel();me='b';
-  st=x.st;ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;
+  st=x.st;me='b';advisorInit();if(x.advm){advisor.mem=new Map(x.advm.mem||[]);advisor.hints=new Map(x.advm.hints||[]);}ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');$('gSaveRow').classList.remove('hidden');$('resumeBox').classList.add('hidden');
   for(const t of[...(x.log||[])].reverse())addLog(String(t));lastMove=x.lastMove||null;
   render();renderInfo();bubble(x.ai.level<40?'Ach, da bist du ja wieder!':'Weiter geht’s.');
@@ -1076,7 +1158,7 @@ function startMP(){
   for(let k=0;k<40;k++){const a=startPos(me,k),b=startPos(op(),k);
     board[a]={id:a,side:me,rank:C2R[mp.myCodeStr[k]],moved:false,revealed:false,scoutMoved:false};
     board[b]={id:b,side:op(),rank:null,moved:false,revealed:false,scoutMoved:false};}
-  st={board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};ai=null;st.init=JSON.parse(JSON.stringify(board));st.rec=[];st.adv=[0];st.wp=[0.5];
+  st={board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};ai=null;st.init=JSON.parse(JSON.stringify(board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
   $('aiav').textContent='👤';$('ainame').textContent=mp.oppName;$('ailvl').textContent=`Mehrspieler · Raum ${mp.code}`;
   showGameUI(`Gegen ${mp.oppName}`);$('gSaveRow').classList.add('hidden');$('gNet').classList.remove('hidden');mpStat(`Verbunden mit ${mp.oppName} · Raum ${mp.code}`);
   render();renderInfo();mpTurnStatus();
@@ -1271,6 +1353,7 @@ $('bResume').onclick=()=>{const a=store.get('stratego.autosave',null);if(!restor
 $('bDiscard').onclick=()=>{if($('bDiscard').dataset.arm!=='1'){$('bDiscard').dataset.arm='1';$('bDiscard').textContent='Wirklich verwerfen?';setTimeout(()=>{$('bDiscard').dataset.arm='';$('bDiscard').textContent='Verwerfen';},2500);return;}
   clearAutosave();};
 addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!busy)autosave();});
+$('bAdvise').onclick=()=>{if(mode!=='play'||!st){return;}adviseNow();};
 $('mpName').value=store.get('stratego.name','');
 $('tNext').onclick=()=>{if(TUT[tutStep].last){toSetup();return;}tutStep=Math.min(TUT.length-1,tutStep+1);tutShow();};
 $('tBack').onclick=()=>{tutStep=Math.max(0,tutStep-1);tutShow();};
