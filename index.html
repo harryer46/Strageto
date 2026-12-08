@@ -126,6 +126,17 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .acl{position:absolute;left:6px;font-size:12px;font-weight:600;z-index:1;pointer-events:none}.acl.t{top:3px;color:#3465ba}.acl.b{bottom:3px;color:#b23a3a}
 .acx{display:flex;justify-content:space-between;font-size:12px;margin-top:2px}.acs{font-size:13px;margin-top:4px}
 #overlay .fbox{max-height:calc(100% - 8px);overflow:auto;width:min(420px,94%)}
+#replayBar{width:min(100%,640px);padding:12px 14px}
+.rphead{display:flex;justify-content:space-between;font:600 17px Oswald,sans-serif}
+#rpSlider{width:100%;margin:6px 0;accent-color:var(--brass);min-height:32px}
+.rpctl{display:grid;grid-template-columns:1fr 1fr 2.2fr 1fr 1fr;gap:6px}
+.rpctl button{font-size:18px;padding:6px 4px}.rpctl button.main{font-size:16px}
+.rptext{min-height:22px;margin:8px 0;font-size:15px;font-weight:600}
+.acw{cursor:crosshair;touch-action:none}
+.acur{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--brass);pointer-events:none;z-index:2}
+.acur.fix{background:#e6b422;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.atip{position:absolute;top:4px;transform:translateX(-50%);background:rgba(18,20,20,.9);color:#fff;font-size:12px;padding:3px 8px;border-radius:6px;white-space:nowrap;pointer-events:none;z-index:3}
+.achint{font-size:12px;color:var(--mut);margin-top:2px}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
 .mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
@@ -151,6 +162,14 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
     <div id="aibar"><div id="aiav">🪖</div><div><div id="ainame">Rekrut Rudi</div><div id="ailvl">Stufe 1</div></div><div id="bubble"></div></div>
     <div id="boardwrap"><div id="board"></div><div id="fx"></div><div id="overlay" class="hidden"></div></div>
     <div id="status">Stelle deine Armee auf (untere vier Reihen).</div>
+    <div class="panel hidden" id="replayBar">
+      <div class="rphead"><b>Replay</b><b id="rpStep">Zug 0 / 0</b></div>
+      <input type="range" id="rpSlider" min="0" max="0" value="0" aria-label="Zug wählen">
+      <div class="rpctl"><button id="rpFirst" title="Anfang">⏮</button><button id="rpPrev" title="Zug zurück (←)">◀</button><button id="rpPlay" class="main" title="Abspielen (Leertaste)">⏵ Abspielen</button><button id="rpNext" title="Zug vor (→)">▶</button><button id="rpLast" title="Ende">⏭</button></div>
+      <div id="rpText" class="rptext">Startaufstellung</div>
+      <div id="rpChart"></div>
+      <div class="row" style="justify-content:space-between"><label class="mut"><input type="checkbox" id="rpReveal" checked> Gegnerische Figuren aufgedeckt</label><button id="rpExit">Replay beenden</button></div>
+    </div>
   </div>
   <div id="side">
     <div class="tabs" id="tabs"><button data-k="ai" class="on">Gegen KI</button><button data-k="mp">Mehrspieler</button><button data-k="tut">Tutorial</button></div>
@@ -242,8 +261,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='1.5.0';
+const VERSION='1.6.0';
 const CHANGELOG=/*CL*/[
+ ["1.6.0","2026-12-08","Replay-Modus: jede beendete Partie Zug für Zug ansehen (Schieberegler, Abspielen, Pfeiltasten). Vorteilsgraph interaktiv – Werte pro Zug, Tippen springt ins Replay."],
  ["1.5.0","2026-12-08","Graph bei Spielende: Vorteil (blau/rot) über alle Züge, mit größtem Vorsprung und Rückstand."],
  ["1.4.0","2026-12-08","Spiegeln ausgebaut: deutlichere ↔-Taste mit Animation, Presets und gespeicherte Aufstellungen auf Wunsch gespiegelt laden, optional bei Spielbeginn zufällig spiegeln."],
  ["1.3.0","2026-12-08","Vorteilsbalken (blau/rot) über der Figurenübersicht – wie beim Schach, berechnet nur aus bekannten Verlusten."],
@@ -500,7 +520,8 @@ function pieceHTML(p,show){
   if(!show||p.rank==null)return`<div class="pc ${col} back"></div>`;
   return`<div class="pc ${col}" title="${NAMES[p.rank]}"><span class="rk">${SHORT[p.rank]}</span><span class="nm">${ABBR[p.rank]}</span></div>`;
 }
-const visible=p=>p.side===me||mode==='over'||!!p.show;
+const visible=p=>p.side===me||mode==='over'||(mode==='replay'&&rpRevealOn())||!!p.show;
+const rpRevealOn=()=>{const e=document.getElementById('rpReveal');return!e||e.checked;};
 function render(){
   let h='';
   for(let v=0;v<100;v++){const i=vIdx(v),r=rowOf(v),c=v%10;let cls='cell'+(LAKE.has(i)?' lake':''),inner='';
@@ -643,7 +664,7 @@ async function doMove(mv){
   const A0=st.board[mv.from],D0=st.board[mv.to];
   const aShow=visible(A0),dShow=!!D0&&visible(D0);
   const res=applyMove(st,mv);lastMove={from:mv.from,to:mv.to};
-  if(!Array.isArray(st.adv))st.adv=[0];st.adv.push(matDiff(st,me));
+  if(!Array.isArray(st.adv))st.adv=[0];st.adv.push(matDiff(st,me));if(Array.isArray(st.rec))st.rec.push({from:mv.from,to:mv.to});
   const ev=kind==='ai'?aiObserve(ai,st,res):null;sel=-1;targets=[];
   if(res.target)addLog(fightText(res));else if(res.side!==me&&mdist(mv.from,mv.to)>1)addLog('Gegn. Aufklärer (2) zieht weit.');
   hide=new Set(res.target?[mv.from,mv.to]:[mv.to]);render();renderInfo();
@@ -656,7 +677,7 @@ async function doMove(mv){
 
 // ---------- Vorteilsverlauf (Graph bei Spielende) ----------
 const fmtAdv=v=>(Math.abs(v)/10).toFixed(1).replace('.',',');
-function advChartHTML(arr){
+function advChartHTML(arr,cursor){
   if(!Array.isArray(arr)||arr.length<2)return'';
   const n=arr.length,W=320,H=130,M=Math.max(60,...arr.map(v=>Math.abs(v))),mid=H/2;
   const x=i=>(i/(n-1)*W).toFixed(1),y=v=>(mid-v/M*(mid-6)).toFixed(1);
@@ -666,16 +687,105 @@ function advChartHTML(arr){
   const id='c'+Math.floor(rnd()*1e9),end=arr[n-1];
   const stat=[hi>0?`Größter Vorsprung: <b>Du +${fmtAdv(hi)}</b> (Zug ${hiI})`:'',lo<0?`Größter Rückstand: <b>Gegner +${fmtAdv(lo)}</b> (Zug ${loI})`:''].filter(Boolean).join(' · ')||'Die ganze Partie über ausgeglichen.';
   return`<div class="advchart"><div class="ach"><span>Vorteil im Spielverlauf</span><span class="mut">Ende: ${Math.abs(end)<5?'ausgeglichen':(end>0?'Du +':'Gegner +')+(Math.abs(end)<5?'':fmtAdv(end))}</span></div>
-  <div class="acw"><span class="acl t">Du</span><span class="acl b">Gegner</span>
+  <div class="acw" data-n="${n}">${cursor!=null?`<i class="acur fix" style="left:${(cursor/(n-1)*100).toFixed(2)}%"></i>`:''}<span class="acl t">Du</span><span class="acl b">Gegner</span>
   <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Vorteil über ${n-1} Züge">
    <defs><clipPath id="${id}u"><rect x="0" y="0" width="${W}" height="${mid}"/></clipPath><clipPath id="${id}d"><rect x="0" y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>
    <rect x="0" y="0" width="${W}" height="${mid}" fill="rgba(52,101,186,.08)"/><rect x="0" y="${mid}" width="${W}" height="${mid}" fill="rgba(190,60,60,.08)"/>
    <path d="${area}" fill="#3d6fc4" fill-opacity=".55" clip-path="url(#${id}u)"/><path d="${area}" fill="#c24444" fill-opacity=".55" clip-path="url(#${id}d)"/>
    <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
    <polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-  </svg></div><div class="acx mut"><span>Zug 0</span><span>Zug ${n-1}</span></div><div class="acs">${stat}</div></div>`;
+  </svg></div><div class="acx mut"><span>Zug 0</span><span>Zug ${n-1}</span></div><div class="acs">${stat}</div><div class="achint">${replayOK()?'Tippe in den Graphen, um diesen Zug im Replay anzusehen.':'Fahre über den Graphen für Werte pro Zug.'}</div></div>`;
 }
 function showAdvPanel(){const p=$('advPanel');if(!p)return;const h=advChartHTML(st&&st.adv);p.innerHTML=h;p.classList.toggle('hidden',!h);}
+
+
+// ================= REPLAY =================
+let rp=null; // {final, frames, k, playing, timer}
+function replayOK(){
+  const S=rp?rp.final:st;if(!S||!Array.isArray(S.init)||!Array.isArray(S.rec)||S.rec.length<1)return false;
+  return!S.init.some(p=>p&&p.rank==null);
+}
+function buildFrames(S){
+  const b=JSON.parse(JSON.stringify(S.init));
+  const w={board:b,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};
+  const snap=()=>({board:w.board.map(p=>p?{...p}:null),captured:{b:[...w.captured.b],r:[...w.captured.r]},moves:w.moves});
+  const frames=[{...snap(),text:'Startaufstellung',last:null,res:null}];
+  for(const mv of S.rec){
+    const p=w.board[mv.from];if(!p)break;
+    const pc={...p},tg=w.board[mv.to]?{...w.board[mv.to]}:null;
+    const res=applyMove(w,mv);w.over=false;
+    const r2={from:mv.from,to:mv.to,side:res.side,piece:pc,target:tg,outcome:res.outcome};
+    const text=tg?fightText(r2):`${who(pc.side)} ${rk(pc.rank)} zieht${mdist(mv.from,mv.to)>1?' weit':''}.`;
+    frames.push({...snap(),text,last:{from:mv.from,to:mv.to},res:r2});
+  }
+  return frames;
+}
+function rpApply(k){
+  const f=rp.frames[k];rp.k=k;
+  st={...rp.final,board:f.board.map(p=>p?{...p}:null),captured:{b:[...f.captured.b],r:[...f.captured.r]},moves:f.moves,over:false,turn:'-'};
+  lastMove=f.last;hide=new Set();render();renderInfo();rpUI();
+}
+function rpUI(){
+  const n=rp.frames.length-1,k=rp.k;
+  $('rpStep').textContent=`Zug ${k} / ${n}`;$('rpSlider').max=n;$('rpSlider').value=k;
+  $('rpText').textContent=(k?`${k}. `:'')+rp.frames[k].text;
+  $('rpChart').innerHTML=advChartHTML(rp.final.adv,k);
+  $('rpPlay').textContent=rp.playing?'⏸ Pause':'⏵ Abspielen';
+  $('rpPrev').disabled=$('rpFirst').disabled=k===0;$('rpNext').disabled=$('rpLast').disabled=k===n;
+  setStatus(`Replay · Zug ${k} von ${n}`);
+}
+async function rpStep(){ // ein Zug vor, mit Animation
+  if(!rp||rp.busy||rp.k>=rp.frames.length-1)return;
+  rp.busy=true;const f=rp.frames[rp.k+1];
+  if(SPD&&f.res){hide=new Set(f.res.target?[f.res.from,f.res.to]:[f.res.to]);render();
+    const vis=p=>p.side===me||rpRevealOn();
+    if(f.res.target)await animateFight(f.res,vis(f.res.piece),vis(f.res.target));else await slide(f.res);}
+  if(rp){rpApply(rp.k+1);rp.busy=false;}
+}
+function rpJump(k){if(!rp||rp.busy)return;rpStop();rpApply(Math.max(0,Math.min(rp.frames.length-1,k)));}
+function rpStop(){if(!rp)return;rp.playing=false;clearTimeout(rp.timer);}
+async function rpLoop(){if(!rp||!rp.playing)return;if(rp.k>=rp.frames.length-1){rpStop();rpUI();return;}
+  await rpStep();if(rp&&rp.playing)rp.timer=setTimeout(rpLoop,SPD?350*SPD:250);}
+function startReplay(k){
+  if(!replayOK())return;
+  if(!rp){rp={final:st,frames:buildFrames(st),k:0,playing:false,busy:false,prevMode:mode};}
+  mode='replay';sel=-1;targets=[];
+  $('overlay').classList.add('hidden');$('replayBar').classList.remove('hidden');
+  rpApply(Math.max(0,Math.min(rp.frames.length-1,k==null?0:k)));
+  $('replayBar').scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+function exitReplay(){
+  if(!rp)return;rpStop();const f=rp.final;rp=null;
+  st=f;mode='over';hide=new Set();$('replayBar').classList.add('hidden');$('fx').innerHTML='';
+  render();renderInfo();$('overlay').classList.remove('hidden');setStatus('Partie beendet');
+}
+$('rpFirst').onclick=()=>rpJump(0);
+$('rpLast').onclick=()=>rp&&rpJump(rp.frames.length-1);
+$('rpPrev').onclick=()=>rp&&rpJump(rp.k-1);
+$('rpNext').onclick=()=>{if(!rp)return;rpStop();rpStep();};
+$('rpPlay').onclick=()=>{if(!rp)return;if(rp.playing){rpStop();rpUI();return;}if(rp.k>=rp.frames.length-1)rpApply(0);rp.playing=true;rpUI();rpLoop();};
+$('rpSlider').oninput=()=>rp&&rpJump(+$('rpSlider').value);
+$('rpReveal').onchange=()=>{if(rp)render();};
+$('rpExit').onclick=exitReplay;
+document.addEventListener('keydown',e=>{if(mode!=='replay'||!rp||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&e.target.type!=='range')return;
+  if(e.key==='ArrowRight'){e.preventDefault();$('rpNext').click();}else if(e.key==='ArrowLeft'){e.preventDefault();$('rpPrev').click();}
+  else if(e.key===' '){e.preventDefault();$('rpPlay').click();}else if(e.key==='Escape')exitReplay();});
+// Interaktiver Graph: Hover/Touch zeigt den Wert, Klick/Tippen springt ins Replay
+function chartIdx(w,clientX){const r=w.getBoundingClientRect(),n=+w.dataset.n;return Math.max(0,Math.min(n-1,Math.round((clientX-r.left)/r.width*(n-1))));}
+function chartArr(){return rp?rp.final.adv:st&&st.adv;}
+document.addEventListener('pointermove',e=>{
+  const w=e.target.closest&&e.target.closest('.acw');
+  document.querySelectorAll('.acw .acur:not(.fix),.acw .atip').forEach(x=>{if(!w||!w.contains(x))x.remove();});
+  if(!w)return;const arr=chartArr();if(!arr)return;const n=+w.dataset.n,i=chartIdx(w,e.clientX),v=arr[i]||0;
+  let cur=w.querySelector('.acur:not(.fix)'),tip=w.querySelector('.atip');
+  if(!cur){cur=document.createElement('i');cur.className='acur';w.appendChild(cur);}
+  if(!tip){tip=document.createElement('span');tip.className='atip';w.appendChild(tip);}
+  const pct=i/(n-1)*100;cur.style.left=pct+'%';tip.style.left=Math.max(14,Math.min(86,pct))+'%';
+  tip.textContent=`Zug ${i} · ${Math.abs(v)<5?'ausgeglichen':(v>0?'Du +':'Gegner +')+fmtAdv(v)}`;
+});
+document.addEventListener('pointerleave',()=>document.querySelectorAll('.acw .acur:not(.fix),.acw .atip').forEach(x=>x.remove()));
+document.addEventListener('click',e=>{const w=e.target.closest&&e.target.closest('.acw');if(!w||!replayOK())return;
+  const i=chartIdx(w,e.clientX);if(rp)rpJump(i);else startReplay(i);});
 
 // ================= KI-MODUS =================
 async function aiTurn(){
@@ -690,6 +800,7 @@ async function aiTurn(){
 }
 async function playerMoveAI(mv){busy=true;await doMove(mv);if(st.over)endGame();else await aiTurn();busy=false;if(mode==='play'&&!st.over){autosave();setStatus('Du bist am Zug.');}}
 function showGameUI(title){
+  if(rp){rpStop();rp=null;}$('replayBar').classList.add('hidden');
   mode='play';sel=-1;targets=[];lastMove=null;busy=false;giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';
   $('setupPanel').classList.add('hidden');$('tutPanel').classList.add('hidden');$('gamePanel').classList.remove('hidden');$('overlay').classList.add('hidden');
   $('tabs').classList.add('hidden');$('gLvl').textContent=title;$('log').innerHTML='';$('advPanel').classList.add('hidden');
@@ -697,7 +808,7 @@ function showGameUI(title){
 function startGame(){
   if(setup.some(x=>x===null))return;
   const flipped=maybeRandMirror();
-  me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);
+  me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
   render();renderInfo();say('start',true);setStatus(flipped?'Aufstellung wurde zufällig gespiegelt. Du bist am Zug.':'Du bist am Zug – wähle eine Figur.');autosave();
@@ -718,13 +829,16 @@ function endGame(forfeit){
   if(win){unlocked=Math.max(unlocked,Math.min(100,level+1));store.set('stratego.unlocked',unlocked);}
   if(!draw)say(win?'defeat':'victory',true);
   const btn=[];if(win&&level<100)btn.push(['oNext',`Stufe ${level+1} starten`,1]);
+  if(replayOK())btn.push(['oReplay','▶ Replay']);
   btn.push(['oAgain','Nochmal'],['oSetup','Zur Aufstellung'],['oLook','Brett ansehen']);
   overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p>',btn);showAdvPanel();
   setStatus(win?'Gewonnen!':draw?'Remis':'Verloren');
   if($('oNext'))$('oNext').onclick=()=>{level++;renderLevel();startGame();};
+  if($('oReplay'))$('oReplay').onclick=()=>startReplay(0);
   $('oAgain').onclick=startGame;$('oSetup').onclick=toSetup;$('oLook').onclick=()=>$('overlay').classList.add('hidden');
 }
 function toSetup(){
+  if(rp){rpStop();st=rp.final;rp=null;}$('replayBar').classList.add('hidden');
   mode='setup';me=kind==='mp'&&mp.role?mp.role:'b';sel=-1;targets=[];
   $('overlay').classList.add('hidden');$('gamePanel').classList.add('hidden');$('tutPanel').classList.add('hidden');$('setupPanel').classList.remove('hidden');$('tabs').classList.remove('hidden');
   if(kind==='tut')setKind('ai');
@@ -931,7 +1045,7 @@ function startMP(){
   for(let k=0;k<40;k++){const a=startPos(me,k),b=startPos(op(),k);
     board[a]={id:a,side:me,rank:C2R[mp.myCodeStr[k]],moved:false,revealed:false,scoutMoved:false};
     board[b]={id:b,side:op(),rank:null,moved:false,revealed:false,scoutMoved:false};}
-  st={board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};ai=null;
+  st={board,turn:'b',hist:{b:[],r:[]},noCap:0,moves:0,captured:{b:[],r:[]},over:false,winner:null,reason:''};ai=null;st.init=JSON.parse(JSON.stringify(board));st.rec=[];st.adv=[0];
   $('aiav').textContent='👤';$('ainame').textContent=mp.oppName;$('ailvl').textContent=`Mehrspieler · Raum ${mp.code}`;
   showGameUI(`Gegen ${mp.oppName}`);$('gSaveRow').classList.add('hidden');$('gNet').classList.remove('hidden');mpStat(`Verbunden mit ${mp.oppName} · Raum ${mp.code}`);
   render();renderInfo();mpTurnStatus();
@@ -971,7 +1085,8 @@ async function endMP(win,oppReason,iResign){
   if(!mp.revealSent){mp.revealSent=true;send({t:'reveal',code:mp.myCodeStr,salt:mp.salt});}
   const draw=!iResign&&!oppReason&&st.winner===null&&!win;
   const title=win?'Sieg!':draw?'Unentschieden':'Niederlage';
-  overlay(title,reasonText(win,iResign,oppReason==='resign'),advChartHTML(st.adv)+'<p class="mut" id="verify">Prüfe die Aufstellung des Gegners…</p>',[['oRe','Revanche',1],['oLook','Brett ansehen'],['oLeave','Raum verlassen']]);
+  overlay(title,reasonText(win,iResign,oppReason==='resign'),advChartHTML(st.adv)+'<p class="mut" id="verify">Prüfe die Aufstellung des Gegners…</p>',[['oRe','Revanche',1],['oReplay','▶ Replay'],['oLook','Brett ansehen'],['oLeave','Raum verlassen']]);
+  $('oReplay').disabled=!replayOK();$('oReplay').title='Verfügbar, sobald die Aufstellung des Gegners geprüft ist';$('oReplay').onclick=()=>startReplay(0);
   setStatus(title);render();showAdvPanel();
   $('oRe').onclick=()=>{toSetup();mpStat(`Revanche: Aufstellung wählen und „Bereit“ drücken. (${mp.oppName})`);};
   $('oLook').onclick=()=>$('overlay').classList.add('hidden');
@@ -984,9 +1099,10 @@ async function checkReveal(d){
   if(ok)for(const[id,r]of mp.claims){let k=-1;for(let x=0;x<40;x++)if(startPos(op(),x)===id){k=x;break;}if(k<0||C2R[code[k]]!==r){ok=false;break;}}
   mp.oppCode={code,ok};
   if(ok)for(let i=0;i<100;i++){const p=st.board[i];if(p&&p.side===op()){for(let x=0;x<40;x++)if(startPos(op(),x)===p.id)p.rank=C2R[code[x]];}}
+  if(ok&&Array.isArray(st.init))for(const p of st.init)if(p&&p.side===op())for(let x=0;x<40;x++)if(startPos(op(),x)===p.id)p.rank=C2R[code[x]];
   if(mode==='over')showVerify();
 }
-function showVerify(){render();const v=$('verify');if(!v||!mp.oppCode)return;
+function showVerify(){if(mode==='over')render();const ob=$('oReplay');if(ob)ob.disabled=!replayOK();const ac=document.querySelector('#overlay .advchart');if(ac&&replayOK())ac.outerHTML=advChartHTML(st.adv);showAdvPanel();const v=$('verify');if(!v||!mp.oppCode)return;
   v.textContent=mp.oppCode.ok?'✔ Aufstellung des Gegners geprüft: fair gespielt. Alle Figuren sind aufgedeckt.':'⚠ Die Aufstellung des Gegners passt nicht zu seinen Angaben im Spiel – hier wurde geschummelt!';
   v.style.color=mp.oppCode.ok?'':'#e0533b';}
 
