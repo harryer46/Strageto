@@ -119,6 +119,13 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .advbar s{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:rgba(255,255,255,.75)}
 @keyframes mir{0%{transform:scaleX(1)}50%{transform:scaleX(.04)}100%{transform:scaleX(1)}}
 .cell.zone.mir .pc{animation:mir .35s ease-in-out}
+.advchart{margin:10px 0;text-align:left;color:var(--ink)}
+.ach{display:flex;justify-content:space-between;gap:8px;font:600 15px Oswald,sans-serif}.ach .mut{font:400 13px Barlow,sans-serif}
+.acw{position:relative;height:130px;margin-top:4px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.acw svg{position:absolute;inset:0;width:100%;height:100%}
+.acl{position:absolute;left:6px;font-size:12px;font-weight:600;z-index:1;pointer-events:none}.acl.t{top:3px;color:#3465ba}.acl.b{bottom:3px;color:#b23a3a}
+.acx{display:flex;justify-content:space-between;font-size:12px;margin-top:2px}.acs{font-size:13px;margin-top:4px}
+#overlay .fbox{max-height:calc(100% - 8px);overflow:auto;width:min(420px,94%)}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
 .mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
@@ -199,6 +206,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
       <div class="row" id="gSaveRow"><button id="bGSave">Partie speichern</button><span class="mut" id="gSaveMsg">Wird nach jedem Zug automatisch gesichert.</span></div>
       <div class="mpstat hidden" id="gNet"></div>
       <div class="adv" title="Materialvorteil nach Figurenwerten (nur bekannte Verluste)"><div class="advhd"><span>Du</span><b id="advL">Ausgeglichen</b><span>Gegner</span></div><div class="advbar"><i id="advB"></i><s></s></div></div>
+      <div id="advPanel" class="hidden"></div>
       <h2>Gefallene Einheiten</h2>
       <table class="fal" id="fallen"></table>
       <h2>Verlauf</h2>
@@ -234,8 +242,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='1.4.0';
+const VERSION='1.5.0';
 const CHANGELOG=/*CL*/[
+ ["1.5.0","2026-12-08","Graph bei Spielende: Vorteil (blau/rot) über alle Züge, mit größtem Vorsprung und Rückstand."],
  ["1.4.0","2026-12-08","Spiegeln ausgebaut: deutlichere ↔-Taste mit Animation, Presets und gespeicherte Aufstellungen auf Wunsch gespiegelt laden, optional bei Spielbeginn zufällig spiegeln."],
  ["1.3.0","2026-12-08","Vorteilsbalken (blau/rot) über der Figurenübersicht – wie beim Schach, berechnet nur aus bekannten Verlusten."],
  ["1.2.0","2026-12-08","Autosave und Partien speichern/laden (auch als Code für andere Geräte). Updates werden erkannt und auf Wunsch automatisch geladen."],
@@ -307,6 +316,13 @@ function applyMove(st,mv){
   return res;
 }
 
+// Materialvorteil von `side` (nur öffentlich bekannte Verluste; Fahne zählt nicht, Spion nur solange der gegn. Feldmarschall lebt)
+function matDiff(st,side){
+  const cnt=a=>{const o={};for(const r of a)o[r]=(o[r]||0)+1;return o;};
+  const lm=cnt(st.captured[side]),lo=cnt(st.captured[other(side)]);
+  const mat=(lost,oppLost)=>{let v=0;for(const r of RANKS){if(r===F)continue;let w=VAL[r];if(r===SPY&&(oppLost[10]||0)>=1)w=10;v+=(INIT[r]-(lost[r]||0))*w;}return v;};
+  return mat(lm,lo)-mat(lo,lm);
+}
 // ================= KI =================
 const TIERS=[
  {name:'Rekrut Rudi',av:'🪖',desc:'Zieht oft planlos, stellt zufällig auf, vergisst viel.'},
@@ -522,8 +538,7 @@ function renderInfo(){
   h+=`<tr class="sum"><td class="me">${tm} gefallen</td><td class="rk">gesamt</td><td class="op">${to} gefallen</td></tr>`;
   $('fallen').innerHTML=h;
   // Vorteilsbalken: Materialwert der verbleibenden Figuren (Fahne zählt nicht, Spion nur solange der gegn. Feldmarschall lebt)
-  const mat=(lost,oppLost)=>{let v=0;for(const r of RANKS){if(r===F)continue;const left=INIT[r]-(lost[r]||0);let w=VAL[r];if(r===SPY&&(oppLost[10]||0)>=1)w=10;v+=left*w;}return v;};
-  const d=mat(lostM,lostO)-mat(lostO,lostM),share=0.5+0.5*Math.tanh(d/350);
+  const d=matDiff(st,me),share=0.5+0.5*Math.tanh(d/350);
   $('advB').style.width=(share*100).toFixed(1)+'%';
   $('advL').textContent=Math.abs(d)<5?'Ausgeglichen':(d>0?'Du ':'Gegner ')+'+'+(Math.abs(d)/10).toFixed(1).replace('.',',');
 }
@@ -628,6 +643,7 @@ async function doMove(mv){
   const A0=st.board[mv.from],D0=st.board[mv.to];
   const aShow=visible(A0),dShow=!!D0&&visible(D0);
   const res=applyMove(st,mv);lastMove={from:mv.from,to:mv.to};
+  if(!Array.isArray(st.adv))st.adv=[0];st.adv.push(matDiff(st,me));
   const ev=kind==='ai'?aiObserve(ai,st,res):null;sel=-1;targets=[];
   if(res.target)addLog(fightText(res));else if(res.side!==me&&mdist(mv.from,mv.to)>1)addLog('Gegn. Aufklärer (2) zieht weit.');
   hide=new Set(res.target?[mv.from,mv.to]:[mv.to]);render();renderInfo();
@@ -636,6 +652,30 @@ async function doMove(mv){
   reactTo(ev);
   return res;
 }
+
+
+// ---------- Vorteilsverlauf (Graph bei Spielende) ----------
+const fmtAdv=v=>(Math.abs(v)/10).toFixed(1).replace('.',',');
+function advChartHTML(arr){
+  if(!Array.isArray(arr)||arr.length<2)return'';
+  const n=arr.length,W=320,H=130,M=Math.max(60,...arr.map(v=>Math.abs(v))),mid=H/2;
+  const x=i=>(i/(n-1)*W).toFixed(1),y=v=>(mid-v/M*(mid-6)).toFixed(1);
+  const pts=arr.map((v,i)=>x(i)+','+y(v)).join(' ');
+  const area=`M0,${mid} L${pts.split(' ').join(' L')} L${W},${mid} Z`;
+  let hi=0,hiI=0,lo=0,loI=0;arr.forEach((v,i)=>{if(v>hi){hi=v;hiI=i;}if(v<lo){lo=v;loI=i;}});
+  const id='c'+Math.floor(rnd()*1e9),end=arr[n-1];
+  const stat=[hi>0?`Größter Vorsprung: <b>Du +${fmtAdv(hi)}</b> (Zug ${hiI})`:'',lo<0?`Größter Rückstand: <b>Gegner +${fmtAdv(lo)}</b> (Zug ${loI})`:''].filter(Boolean).join(' · ')||'Die ganze Partie über ausgeglichen.';
+  return`<div class="advchart"><div class="ach"><span>Vorteil im Spielverlauf</span><span class="mut">Ende: ${Math.abs(end)<5?'ausgeglichen':(end>0?'Du +':'Gegner +')+(Math.abs(end)<5?'':fmtAdv(end))}</span></div>
+  <div class="acw"><span class="acl t">Du</span><span class="acl b">Gegner</span>
+  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Vorteil über ${n-1} Züge">
+   <defs><clipPath id="${id}u"><rect x="0" y="0" width="${W}" height="${mid}"/></clipPath><clipPath id="${id}d"><rect x="0" y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>
+   <rect x="0" y="0" width="${W}" height="${mid}" fill="rgba(52,101,186,.08)"/><rect x="0" y="${mid}" width="${W}" height="${mid}" fill="rgba(190,60,60,.08)"/>
+   <path d="${area}" fill="#3d6fc4" fill-opacity=".55" clip-path="url(#${id}u)"/><path d="${area}" fill="#c24444" fill-opacity=".55" clip-path="url(#${id}d)"/>
+   <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+   <polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+  </svg></div><div class="acx mut"><span>Zug 0</span><span>Zug ${n-1}</span></div><div class="acs">${stat}</div></div>`;
+}
+function showAdvPanel(){const p=$('advPanel');if(!p)return;const h=advChartHTML(st&&st.adv);p.innerHTML=h;p.classList.toggle('hidden',!h);}
 
 // ================= KI-MODUS =================
 async function aiTurn(){
@@ -652,7 +692,7 @@ async function playerMoveAI(mv){busy=true;await doMove(mv);if(st.over)endGame();
 function showGameUI(title){
   mode='play';sel=-1;targets=[];lastMove=null;busy=false;giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';
   $('setupPanel').classList.add('hidden');$('tutPanel').classList.add('hidden');$('gamePanel').classList.remove('hidden');$('overlay').classList.add('hidden');
-  $('tabs').classList.add('hidden');$('gLvl').textContent=title;$('log').innerHTML='';
+  $('tabs').classList.add('hidden');$('gLvl').textContent=title;$('log').innerHTML='';$('advPanel').classList.add('hidden');
 }
 function startGame(){
   if(setup.some(x=>x===null))return;
@@ -673,13 +713,13 @@ function reasonText(win,forfeit,oppForfeit){
   return'300 Züge ohne Schlag – Remis.';
 }
 function endGame(forfeit){
-  mode='over';clearAutosave();render();
+  giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';mode='over';clearAutosave();render();
   const win=!forfeit&&st.winner===me,draw=!forfeit&&st.winner===null;
   if(win){unlocked=Math.max(unlocked,Math.min(100,level+1));store.set('stratego.unlocked',unlocked);}
   if(!draw)say(win?'defeat':'victory',true);
   const btn=[];if(win&&level<100)btn.push(['oNext',`Stufe ${level+1} starten`,1]);
   btn.push(['oAgain','Nochmal'],['oSetup','Zur Aufstellung'],['oLook','Brett ansehen']);
-  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p>',btn);
+  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p>',btn);showAdvPanel();
   setStatus(win?'Gewonnen!':draw?'Remis':'Verloren');
   if($('oNext'))$('oNext').onclick=()=>{level++;renderLevel();startGame();};
   $('oAgain').onclick=startGame;$('oSetup').onclick=toSetup;$('oLook').onclick=()=>$('overlay').classList.add('hidden');
@@ -927,12 +967,12 @@ function afterMP(){
   mpTurnStatus();
 }
 async function endMP(win,oppReason,iResign){
-  mode='over';
+  giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';mode='over';
   if(!mp.revealSent){mp.revealSent=true;send({t:'reveal',code:mp.myCodeStr,salt:mp.salt});}
   const draw=!iResign&&!oppReason&&st.winner===null&&!win;
   const title=win?'Sieg!':draw?'Unentschieden':'Niederlage';
-  overlay(title,reasonText(win,iResign,oppReason==='resign'),'<p class="mut" id="verify">Prüfe die Aufstellung des Gegners…</p>',[['oRe','Revanche',1],['oLook','Brett ansehen'],['oLeave','Raum verlassen']]);
-  setStatus(title);render();
+  overlay(title,reasonText(win,iResign,oppReason==='resign'),advChartHTML(st.adv)+'<p class="mut" id="verify">Prüfe die Aufstellung des Gegners…</p>',[['oRe','Revanche',1],['oLook','Brett ansehen'],['oLeave','Raum verlassen']]);
+  setStatus(title);render();showAdvPanel();
   $('oRe').onclick=()=>{toSetup();mpStat(`Revanche: Aufstellung wählen und „Bereit“ drücken. (${mp.oppName})`);};
   $('oLook').onclick=()=>$('overlay').classList.add('hidden');
   $('oLeave').onclick=()=>{mpLeave();toSetup();};
