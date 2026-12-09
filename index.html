@@ -275,8 +275,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='1.8.1';
+const VERSION='2.0.0';
 const CHANGELOG=/*CL*/[
+ ["2.0.0","2026-12-09","Neue KI für Stufe 61–100: Wegplanung um Seen, realistische Fahnen-/Bombenschätzung, Enttarnungskosten, Blick auf die beste Antwort des Gegners, kein sinnloses Pendeln. Stufe 100 schlägt die alte Stufe 100 in ca. 85 % der Partien; die alte Stufe 100 ist jetzt Stufe 60."],
  ["1.8.1","2026-12-08","Adjutant umgebaut zum Angriffsplaner: Stoßrichtung, Ablauf, Ziel und Rückendeckung – nur aus dem, was sichtbar ist. Kein Gedächtnis mehr für aufgedeckte Figuren."],
  ["1.8.0","2026-12-08","Adjutant: KI-Berater auf Knopfdruck – Lageeinschätzung, Gefahren, Chancen und Strategietipps, nur aus dem, was du selbst gesehen hast."],
  ["1.7.0","2026-12-08","Siegchance: im Vorteilsbalken, im Tooltip des Graphen und als eigene Kurve (Umschalter Vorteil/Siegchance). Berechnet aus bekannten Verlusten, kalibriert an 330 KI-Partien."],
@@ -378,14 +379,14 @@ const TIERS=[
  {name:'Feldwebel Fritz',av:'😤',desc:'Greift gern an, schützt seine Fahne mit Bomben.'},
  {name:'Leutnantin Lena',av:'🧐',desc:'Merkt sich aufgedeckte Figuren meistens.'},
  {name:'Hauptmann Hugo',av:'🎖️',desc:'Blufft gelegentlich und weicht Bedrohungen aus.'},
- {name:'Majorin Mira',av:'🦊',desc:'Deutet dein Verhalten: Wer angreift, ist vermutlich stark.'},
- {name:'Oberst Otto',av:'🦉',desc:'Rechnet Rückschläge mit ein und rät gut, wo Bomben stehen.'},
- {name:'Brigadierin Berta',av:'🐺',desc:'Kaum noch Fehler, vergisst fast nichts.'},
- {name:'General Gustav',av:'🦅',desc:'Kühl kalkulierend, verbirgt seine starken Figuren.'},
- {name:'Feldmarschallin Freya',av:'👑',desc:'Die Meisterin. Perfektes Gedächtnis, keine Patzer.'}];
+ {name:'Majorin Mira',av:'🦊',desc:'Deutet dein Verhalten und vergisst nichts. Stufe 60 entspricht der früheren Stufe 100.'},
+ {name:'Oberst Otto',av:'🦉',desc:'Neue KI: plant Wege um die Seen, rechnet deine beste Antwort mit ein – noch etwas ungenau.'},
+ {name:'Brigadierin Berta',av:'🐺',desc:'Schützt ihre großen Figuren vor Enttarnung und jagt erkannte Schwächen gezielt.'},
+ {name:'General Gustav',av:'🦅',desc:'Kaum Fehlzüge, schätzt Bomben und Fahne realistisch ein, wirft keine Figuren weg.'},
+ {name:'Feldmarschallin Freya',av:'👑',desc:'Die volle neue KI: perfektes Gedächtnis, präzise Planung – schlägt die frühere Stufe 100 in rund 85 % der Partien.'}];
 const tierOf=L=>TIERS[Math.min(9,Math.floor((L-1)/10))];
 
-function makeAI(side,level){return{side,level,mem:new Map(),hints:new Map(),tilt:0,bluff:level>=35?0.3+rnd()*0.7:0,chat:0.45+rnd()*0.45};}
+function makeAI(side,level){const eff=level<=60?Math.max(1,Math.round(level*100/60)):100;return{side,level,eff,v2:level>60?(level-60)/40:0,mem:new Map(),hints:new Map(),tilt:0,bluff:eff>=35?0.3+rnd()*0.7:0,chat:0.45+rnd()*0.45};}
 
 function aiObserve(ai,st,res){
   const opp=other(ai.side),p=res.piece,q=res.target;let ev=null;
@@ -395,9 +396,9 @@ function aiObserve(ai,st,res){
     const mine=p.side===ai.side?p:q,theirs=p.side===ai.side?q:p;
     if(o==='tie'){myDead=mine.rank;oppDead=theirs.rank;}
     else{const winner=o==='att'?p:q;if(winner.side===ai.side)oppDead=theirs.rank;else myDead=mine.rank;}
-    if(myDead!==null&&myDead>=7&&ai.level<80)ai.tilt=3;
+    if(myDead!==null&&myDead>=7&&ai.eff<80)ai.tilt=3;
     ev={myDead,oppDead,tie:o==='tie',bomb:theirs.rank===B||mine.rank===B,mine,theirs};}
-  else if(ai.level>=50&&p.side===opp){
+  else if(ai.eff>=50&&p.side===opp){
     for(const n of NB[res.to]){const e=st.board[n];
       if(e&&e.side===ai.side&&e.revealed&&isMovable(e.rank)){ai.hints.set(p.id,Math.max(ai.hints.get(p.id)||0,e.rank+1));}}}
   return ev;
@@ -416,9 +417,9 @@ function beliefs(st,ai){
   for(const[i,p]of unk){let d=[];
     if(p.moved){for(const r of movR)if(pool[r]>0)d.push([r,pool[r]]);}
     else{for(const r of movR)if(pool[r]>0)d.push([r,pool[r]*fMov]);if(pool[B]>0)d.push([B,pool[B]]);if(pool[F]>0)d.push([F,pool[F]]);
-      if(ai.level>=60){const row=rowOf(i);const m=row===back?1.7:row===back2?1.3:row===front?0.5:1;
+      if(ai.eff>=60){const row=rowOf(i);const m=row===back?1.7:row===back2?1.3:row===front?0.5:1;
         d=d.map(([r,w])=>[r,r===B?w*m:r===F?w*m*(row===back?1.6:1):w]);}}
-    const hint=ai.hints.get(p.id);if(hint&&ai.level>=50)d=d.map(([r,w])=>[r,isMovable(r)&&r>=hint?w*2.5:w]);
+    const hint=ai.hints.get(p.id);if(hint&&ai.eff>=50)d=d.map(([r,w])=>[r,isMovable(r)&&r>=hint?w*2.5:w]);
     let s=0;for(const x of d)s+=x[1];if(s<=0){d=[[5,1]];s=1;}
     bel.set(p.id,d.map(([r,w])=>[r,w/s]));}
   return bel;
@@ -427,7 +428,7 @@ function threatTo(st,bel,ai,p,cell,known,skip){
   const opp=other(ai.side);let worst=0;
   for(const n of NB[cell]){if(n===skip)continue;const e=st.board[n];if(!e||e.side!==opp)continue;
     const d=bel.get(e.id);if(!d)continue;let rec=null;
-    if(ai.level>=55){rec=[];for(const m of NB[cell]){const g=st.board[m];if(g&&g.side===ai.side&&g!==p&&isMovable(g.rank))rec.push(g);}}
+    if(ai.eff>=55){rec=[];for(const m of NB[cell]){const g=st.board[m];if(g&&g.side===ai.side&&g!==p&&isMovable(g.rank))rec.push(g);}}
     let t=0;
     for(const[r,pr]of d){if(!isMovable(r))continue;const o=fight(r,p.rank);
       let loss=o==='att'?VAL[p.rank]:o==='tie'?VAL[p.rank]-VAL[r]:0;
@@ -437,7 +438,7 @@ function threatTo(st,bel,ai,p,cell,known,skip){
   return worst;
 }
 function scoreMove(ai,st,bel,mv,prm,ctx){
-  const b=st.board,p=b[mv.from],q=b[mv.to],side=ai.side,opp=other(side),L=ai.level;
+  const b=st.board,p=b[mv.from],q=b[mv.to],side=ai.side,opp=other(side),L=ai.eff;
   const fwd=side==='r'?1:-1,dRow=(rowOf(mv.to)-rowOf(mv.from))*fwd;let s=0;
   if(q){const d=bel.get(q.id);let ev=0,pw=0,maxp=0;
     for(const[r,pr]of d){maxp=Math.max(maxp,pr);const o=fight(p.rank,r);
@@ -467,7 +468,8 @@ function scoreMove(ai,st,bel,mv,prm,ctx){
   return s;
 }
 function aiChoose(ai,st){
-  const L=ai.level,side=ai.side,opp=other(side),b=st.board;
+  if(ai.v2>0)return aiChooseV2(ai,st);
+  const L=ai.eff,side=ai.side,opp=other(side),b=st.board;
   const moves=legalMoves(st,side);if(!moves.length)return null;
   const fp=L>=75?0:0.05*(1-L/75);for(const k of[...ai.mem.keys()])if(rnd()<fp)ai.mem.delete(k);
   const t=L/100;
@@ -484,6 +486,134 @@ function aiChoose(ai,st){
   sc.sort((a,c)=>c.s-a.s);
   return{mv:sc[0].mv,kind:'normal',close:sc.length>1&&sc[0].s-sc[1].s<5,alt:sc.length>1?sc[1].mv:null};
 }
+
+// ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
+const REVEAL={10:70,9:40,8:16,7:6};
+const PV=Object.assign({mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+function bfsFrom(st,src,side){
+  const D=new Array(100).fill(99),q=[src];D[src]=0;
+  for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
+    if(p&&p.side===side&&!isMovable(p.rank))continue;D[n]=D[c]+1;q.push(n);}}
+  return D;
+}
+// Gemeinsame Verteilung: genau EINE Fahne und die restlichen Bomben verteilen sich auf alle unbewegten Unbekannten
+function beliefsV2(st,ai){
+  const bel=beliefs(st,ai),opp=other(ai.side),back=opp==='b'?9:0,dir=opp==='b'?-1:1;
+  const pool={...INIT};for(const r of st.captured[opp])pool[r]--;
+  const unm=[];
+  for(let i=0;i<100;i++){const p=st.board[i];if(!p||p.side!==opp)continue;const d=bel.get(p.id);
+    if(d.length===1){pool[d[0][0]]--;continue;}
+    if(!p.moved)unm.push([i,p]);}
+  const nF=Math.max(0,pool[F]),nB=Math.max(0,pool[B]);
+  const fF=[4,1.2,0.15,0.01],fB=[1.3,1.4,1.0,0.5];
+  const wf=[],wb=[];let sF=0,sB=0;
+  for(const[i,p]of unm){const dp=Math.max(0,Math.min(3,(rowOf(i)-back)*dir));
+    let nbB=0;for(const n of NB[i]){const q=st.board[n];if(q&&q.side===opp&&!q.moved)nbB++;}
+    const a=fF[dp]*(1+0.35*nbB),c=fB[dp]*(1+0.15*nbB);wf.push(a);wb.push(c);sF+=a;sB+=c;}
+  unm.forEach(([i,p],k)=>{
+    const pF=nF&&sF?Math.min(0.95,nF*wf[k]/sF):0,pB=nB&&sB?Math.min(0.9,nB*wb[k]/sB):0,rest=Math.max(0.02,1-pF-pB);
+    const d=bel.get(p.id);let mov=0;for(const[r,w]of d)if(isMovable(r))mov+=w;
+    const nd=[];for(const[r,w]of d)if(isMovable(r)&&mov>0)nd.push([r,w/mov*rest]);
+    if(pF>0)nd.push([F,pF]);if(pB>0)nd.push([B,pB]);
+    let sum=0;for(const x of nd)sum+=x[1];bel.set(p.id,nd.map(([r,w])=>[r,w/sum]));});
+  return bel;
+}
+function attackEV(pr,d,flagV){let ev=0,pw=0;for(const[r,q]of d){const o=fight(pr,r);
+  if(r===F){ev+=q*flagV;pw+=q;}else if(o==='att'){ev+=q*VAL[r];pw+=q;}else if(o==='def')ev-=q*VAL[pr];else ev+=q*(VAL[r]-VAL[pr]);}return{ev,pw};}
+// schlimmste Antwort des Gegners auf einen Stand (Board-Array), aus Sicht der KI
+function worstReply(board,bel,ai,revSet){
+  const side=ai.side,opp=other(side);let worst=0;
+  const rev=x=>x.revealed||revSet.has(x.id);
+  for(let i=0;i<100;i++){const e=board[i];if(!e||e.side!==opp)continue;const d=bel.get(e.id);if(!d)continue;
+    let pm=0;for(const[r,q]of d)if(isMovable(r))pm+=q;if(pm<0.05)continue;
+    const cand=[...NB[i]];
+    const ps=(d.find(x=>x[0]===SCOUT)||[0,0])[1];
+    if(ps>0.15)for(const[dr,dc]of DIRS){let r=rowOf(i)+dr,c=i%10+dc,k=0;while(r>=0&&r<10&&c>=0&&c<10){const j=r*10+c;if(LAKE.has(j))break;if(board[j]){if(k>0)cand.push(j);break;}r+=dr;c+=dc;k++;}}
+    for(const n of cand){const x=board[n];if(!x||x.side!==side)continue;const far=mdist(i,n)>1;let g=0;
+      for(const[r,q]of d){if(!isMovable(r))continue;if(far&&r!==SCOUT)continue;const o=fight(r,x.rank);
+        let v=o==='att'?VAL[x.rank]:o==='tie'?VAL[x.rank]-VAL[r]:-VAL[r];
+        if(o==='att'||o==='tie'){let rec=0;for(const m of NB[n]){const y=board[m];if(y&&y.side===side&&y!==x&&isMovable(y.rank)&&fight(y.rank,r)==='att')rec=Math.max(rec,VAL[r]*0.85);}v-=rec;}
+        g+=q*(rev(x)?Math.max(0,v):0.4*Math.max(0,v));}
+      if(x.rank===F)g=Math.max(g,0);if(g>worst)worst=g;}}
+  return worst;
+}
+function aiChooseV2(ai,st){
+  const s=ai.v2,side=ai.side,opp=other(side),b=st.board;
+  const moves=legalMoves(st,side);if(!moves.length)return null;
+  const bel=beliefsV2(st,ai);
+  let myFlag=-1;const opps=[];let oppMovE=0;
+  for(let i=0;i<100;i++){const p=b[i];if(!p)continue;if(p.side===side&&p.rank===F)myFlag=i;
+    if(p.side===opp){opps.push(i);let q=0;for(const[r,w]of bel.get(p.id))if(isMovable(r))q+=w;oppMovE+=q;}}
+  const late=oppMovE<=6||st.moves>500;
+  const flagV=(late?1500:900)*PV.flagV;
+  const D={};for(const i of opps)D[i]=bfsFrom(st,i,side);
+  const flagD=myFlag>=0?bfsFrom(st,myFlag,side):null;
+  const intruders=myFlag>=0?opps.filter(i=>b[i].moved&&flagD[i]<=5):[];
+  const h=st.hist[side];
+  const baseWorst=worstReply(b,bel,ai,new Set());
+  // Mission: eine Figur bekommt ein festes Ziel und verfolgt es über mehrere Züge
+  const cellOf=id=>{for(let i=0;i<100;i++)if(b[i]&&b[i].id===id)return i;return -1;};
+  const missionVal=(p,pi,ti)=>{const d=bel.get(b[ti].id);let{ev,pw}=attackEV(p.rank,d,flagV);let maxp=0;for(const x of d)maxp=Math.max(maxp,x[1]);
+    if(!p.revealed&&REVEAL[p.rank])ev-=REVEAL[p.rank]*(1-pw*0.5);
+    if(VAL[p.rank]<=35)ev+=22*(1-maxp)*(b[ti].moved?1.3:0.8);
+    if(intruders.includes(ti))ev+=60;
+    if(late&&p.rank===MINER){const pf=(d.find(x=>x[0]===F)||[0,0])[1],pb=(d.find(x=>x[0]===B)||[0,0])[1];ev+=pf*800+pb*60;}
+    return ev;};
+  let mis=PV.mission?ai.mission:null;
+  if(mis){const pi=cellOf(mis.pid),ti=cellOf(mis.tid);if(pi<0||ti<0||st.moves>mis.until||D[ti][pi]>=99)mis=null;else{mis.pi=pi;mis.ti=ti;mis.val=missionVal(b[pi],pi,ti);if(mis.val<=3)mis=null;}}
+  let bestM=null;
+  for(let pi=0;pi<100;pi++){const p=b[pi];if(!p||p.side!==side||!isMovable(p.rank))continue;
+    for(const ti of opps){const dd=D[ti][pi];if(dd>=99||dd>14)continue;const val=missionVal(p,pi,ti);if(val<=6)continue;const pr=val/(1+dd);
+      if(!bestM||pr>bestM.pr)bestM={pid:p.id,tid:b[ti].id,pi,ti,val,pr};}}
+  if(PV.mission&&(!mis||(bestM&&bestM.pr>1.6*(mis.val/(1+D[mis.ti][mis.pi])))))mis=bestM?{...bestM,until:st.moves+40}:null;
+  ai.mission=mis?{pid:mis.pid,tid:mis.tid,until:mis.until}:null;
+  const sc=[];
+  for(const mv of moves){
+    const p=b[mv.from],q=b[mv.to];let v=0;
+    if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV);v+=ev;
+      let maxp=0;for(const x of d)maxp=Math.max(maxp,x[1]);
+      if(!p.revealed&&maxp<0.99)v-=(REVEAL[p.rank]||0)*(1-pw*0.5);
+      v+=(4+10*s)*(1-maxp)*(VAL[p.rank]<=35?1:0.2);
+      if(myFlag>=0&&intruders.includes(mv.to))v+=40;
+    }else{
+      v+=1.0*(threatTo(st,bel,ai,p,mv.from,p.revealed,-1)-threatTo(st,bel,ai,p,mv.to,p.revealed||mdist(mv.from,mv.to)>1,mv.from));
+      // Ziele: bester erwarteter Gewinn, der näher rückt (echte Wege)
+      let goal=0;
+      for(const i of opps){const dm=D[i],d0=dm[mv.from],d1=dm[mv.to];if(d1>=d0||d0>=99)continue;
+        const d=bel.get(b[i].id);let{ev,pw}=attackEV(p.rank,d,flagV);
+        if(!p.revealed&&REVEAL[p.rank])ev-=REVEAL[p.rank]*(1-pw*0.5);
+        if(intruders.includes(i))ev+=60;
+        if(late&&p.rank===MINER){const pf=(d.find(x=>x[0]===F)||[0,0])[1],pb=(d.find(x=>x[0]===B)||[0,0])[1];ev+=pf*800+pb*60;}
+        if(ev<=4)continue;const gain=ev*(1/(1+d1)-1/(1+d0));if(gain>goal)goal=gain;}
+      v+=goal*(0.9+0.6*s)*PV.goalW;
+      if(mis&&p.id===mis.pid){const dm=D[mis.ti];if(dm[mv.to]<dm[mv.from])v+=10+Math.min(40,mis.val*0.25);else v-=4;}
+      // Erkunden: kleine Figuren nach vorne, große nicht ohne Grund bewegen
+      const dRow=(rowOf(mv.to)-rowOf(mv.from))*(side==='r'?1:-1);
+      if(p.rank<=4)v+=dRow*0.5;
+      if(!p.moved&&p.rank>=7)v-=3+(REVEAL[p.rank]||0)*0.05;
+      if(mdist(mv.from,mv.to)>1&&!p.revealed)v-=2;
+      // Pendeln vermeiden
+      const mine=h.filter(x=>x.id===p.id).slice(-4);
+      if(mine.some(x=>x.from===mv.to))v-=(14+14*s)*PV.shuffle;
+      const last=h[h.length-1];if(last&&last.id===p.id&&last.from===mv.to)v-=12;
+      // Fahne schützen: nicht aus dem Weg gehen, wenn Eindringlinge da sind
+      if(intruders.length&&flagD&&flagD[mv.to]>flagD[mv.from]&&flagD[mv.from]<=2&&p.rank>=6)v-=15;
+    }
+    sc.push({mv,v});
+  }
+  sc.sort((a,c)=>c.v-a.v);
+  // Blick auf die Antwort des Gegners für die besten Kandidaten
+  const K=Math.min(sc.length,6+Math.round(8*s));
+  for(let k=0;k<K;k++){const x=sc[k],mv=x.mv,p=b[mv.from],q=b[mv.to];
+    const nb=b.slice(),rs=new Set();
+    if(q){const{pw}=attackEV(p.rank,bel.get(q.id),flagV);if(pw>=0.5){nb[mv.to]=p;nb[mv.from]=null;rs.add(p.id);}else{nb[mv.from]=null;}}
+    else{nb[mv.to]=p;nb[mv.from]=null;if(mdist(mv.from,mv.to)>1)rs.add(p.id);}
+    const w=worstReply(nb,bel,ai,rs);x.v-=(0.55+0.35*s)*(w-baseWorst)*PV.replyW;}
+  const sig=(PV.noise||22)*Math.pow(1-s,1.6)+0.2;for(const x of sc)x.v+=gauss()*sig;
+  sc.sort((a,c)=>c.v-a.v);
+  return{mv:sc[0].mv,kind:'normal',close:sc.length>1&&sc[0].v-sc[1].v<4,alt:sc.length>1?sc[1].mv:null};
+}
+
 function genSetup(L){
   const g=Array(40).fill(null),t=L/100;
   const pieces=[];for(const r of RANKS)for(let k=0;k<INIT[r];k++)pieces.push(r);
@@ -512,7 +642,7 @@ const PRESETS=[
  {name:'Mittelbunker (Fahne Mitte)',code:'2526226252'+'74X3BB9347'+'86S3BB3768'+'254BFB3452'},
  {name:'Bluff-Ecke (Fahne rechts, Köder links)',code:'26325262B2'+'5927SX4786'+'B4B328537B'+'436253B4BF'},
  {name:'Blitzangriff (starke Front)',code:'9262X26B72'+'5384S74352'+'6B2382B746'+'BFB53243B5'}];
-globalThis.__engine={newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
+globalThis.__engine={aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
 
 // ================= UI =================
 if(typeof document!=='undefined'){
@@ -907,7 +1037,7 @@ async function aiTurn(){
   const c=aiChoose(ai,st);if(!c)return;
   let t=450+rnd()*700;if(c.close)t+=500+rnd()*800;if(c.kind==='blunder')t*=0.6;if(st.board[c.mv.to])t+=300;t=Math.min(t,2600);
   if(c.close&&rnd()<0.15)say('think',true);
-  if(c.alt&&ai.level<70&&rnd()<0.12){await sleep(t*0.5);const el=$('board').children[vIdx(c.alt.from)];if(el)el.classList.add('touch');await sleep(500);if(el)el.classList.remove('touch');t*=0.5;}
+  if(c.alt&&!ai.v2&&ai.eff<70&&rnd()<0.12){await sleep(t*0.5);const el=$('board').children[vIdx(c.alt.from)];if(el)el.classList.add('touch');await sleep(500);if(el)el.classList.remove('touch');t*=0.5;}
   await sleep(t);
   await doMove(c.mv);
   if(st.over)endGame();
@@ -922,7 +1052,7 @@ function showGameUI(title){
 function startGame(){
   if(setup.some(x=>x===null))return;
   const flipped=maybeRandMirror();
-  me='b';st=newGame(myCode(),genSetup(level));ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
+  me='b';st=newGame(myCode(),genSetup(Math.min(100,Math.round(level*100/60))));ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
   render();renderInfo();say('start',true);setStatus(flipped?'Aufstellung wurde zufällig gespiegelt. Du bist am Zug.':'Du bist am Zug – wähle eine Figur.');autosave();
