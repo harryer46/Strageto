@@ -275,8 +275,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.0.0';
+const VERSION='2.1.0';
 const CHANGELOG=/*CL*/[
+ ["2.1.0","2026-12-09","Unberechenbarere KI-Aufstellungen ab Stufe 40: Fahne in jeder Spalte und öfter in der zweitletzten Reihe, nie zweimal hintereinander am selben Ort, Köder-Bombennester, Bomben über alle Reihen verteilt, bei hohen Stufen Gassensperren."],
  ["2.0.0","2026-12-09","Neue KI für Stufe 61–100: Wegplanung um Seen, realistische Fahnen-/Bombenschätzung, Enttarnungskosten, Blick auf die beste Antwort des Gegners, kein sinnloses Pendeln. Stufe 100 schlägt die alte Stufe 100 in ca. 85 % der Partien; die alte Stufe 100 ist jetzt Stufe 60."],
  ["1.8.1","2026-12-08","Adjutant umgebaut zum Angriffsplaner: Stoßrichtung, Ablauf, Ziel und Rückendeckung – nur aus dem, was sichtbar ist. Kein Gedächtnis mehr für aufgedeckte Figuren."],
  ["1.8.0","2026-12-08","Adjutant: KI-Berater auf Knopfdruck – Lageeinschätzung, Gefahren, Chancen und Strategietipps, nur aus dem, was du selbst gesehen hast."],
@@ -637,12 +638,86 @@ function genSetup(L){
   if(rnd()<0.5)for(let rr=0;rr<4;rr++){const row=g.slice(rr*10,rr*10+10).reverse();for(let c=0;c<10;c++)g[rr*10+c]=row[c];}
   return g.map(r=>R2C[r]).join('');
 }
+
+// ================= Profi-Aufstellungen (höhere Stufen) =================
+// q 0..1: Qualität. Erzeugt Varianten mit Köder-Bombennestern, wechselnden Fahnenverstecken, gesicherten Gassen,
+// bewertet sie und wählt aus mehr Kandidaten, je höher q ist (aus den besten zufällig, damit es abwechslungsreich bleibt).
+function setupScore(c){
+  const g=[...c].map(ch=>C2R[ch]),at=(r,cc)=>(r<0||r>3||cc<0||cc>9)?null:g[r*10+cc];
+  const fi=g.indexOf(F),fr=Math.floor(fi/10),fc=fi%10;let sc=0;
+  sc+=fr===3?2:fr===2?2:-4;
+  const nbF=[[fr,fc-1],[fr,fc+1],[fr-1,fc],[fr+1,fc]].filter(([r,cc])=>r>=0&&r<=3&&cc>=0&&cc<=9);
+  const bF=nbF.filter(([r,cc])=>at(r,cc)===B).length,openF=nbF.length-bF;
+  sc+=Math.min(bF,2)*1.0;if(openF>0&&nbF.some(([r,cc])=>[7,8,9,10].includes(at(r,cc))))sc+=1;
+  // Köder: Bombenpaare fern der Fahne
+  let decoy=0;for(let k=0;k<40;k++)if(g[k]===B&&Math.abs(k%10-fc)>=3){const r=Math.floor(k/10),cc=k%10;if([[r,cc-1],[r,cc+1],[r-1,cc],[r+1,cc]].some(([a,b])=>at(a,b)===B))decoy++;}
+  sc+=Math.min(decoy,3)*0.9;
+  // Gassen: in jeder Gasse vorne eine solide Figur
+  for(const L of[[0,1],[4,5],[8,9]]){const v=L.map(cc=>at(0,cc));if(v.some(x=>x>=5&&x<=8))sc+=0.8;if(v.every(x=>x===SCOUT||x===SPY))sc-=0.8;}
+  // Spion beim General, Feldmarschall und General auf verschiedenen Seiten
+  const gi=g.indexOf(9),mi=g.indexOf(10),si=g.indexOf(SPY);
+  if(Math.abs(Math.floor(gi/10)-Math.floor(si/10))+Math.abs(gi%10-si%10)===1)sc+=1.5;
+  if((gi%10<5)!==(mi%10<5))sc+=1;
+  if(Math.floor(mi/10)===0)sc-=1;if(Math.floor(gi/10)===0)sc-=0.6;
+  // Mineure nicht alle vorne, Aufklärer eher vorne
+  let mBack=0,sFront=0;for(let k=0;k<40;k++){if(g[k]===MINER&&k>=20)mBack++;if(g[k]===SCOUT&&k<20)sFront++;}
+  sc+=Math.min(mBack,3)*0.4+Math.min(sFront,5)*0.25;
+  // keine Bomben in der vordersten Reihe ohne Sinn (max. 1)
+  let bFront=0;for(let k=0;k<10;k++)if(g[k]===B)bFront++;if(bFront>1)sc-=1.5*(bFront-1);
+  let bBack=0;for(let k=30;k<40;k++)if(g[k]===B)bBack++;if(bBack>3)sc-=0.8*(bBack-3);
+  return sc;
+}
+function proVariant(q,avoid){
+  avoid=avoid||[];
+  const g=Array(40).fill(null),put=(k,r)=>{g[k]=r;};
+  const nb4=k=>{const r=Math.floor(k/10),c=k%10,o=[];if(c>0)o.push(k-1);if(c<9)o.push(k+1);if(r>0)o.push(k-10);if(r<3)o.push(k+10);return o;};
+  const pick=wf=>{let tot=0;const cs=[];for(let k=0;k<40;k++)if(g[k]===null){const w=Math.max(0,wf(k));if(w>0){cs.push([k,w]);tot+=w;}}
+    if(!cs.length){for(let k=0;k<40;k++)if(g[k]===null)return k;}let x=rnd()*tot;for(const[k,w]of cs){x-=w;if(x<=0)return k;}return cs[cs.length-1][0];};
+  // Fahne: jede Spalte, öfter mal zweite Reihe, nicht dort wie in den letzten Partien
+  const mir=rnd()<0.5;let fc=0;for(let t=0;t<30;t++){fc=Math.floor(rnd()*10);const fin=mir?9-fc:fc;if(!avoid.some(a=>Math.abs(a-fin)<=1))break;}
+  const fr=rnd()<0.2+0.08*q?2:3,fk=fr*10+fc;put(fk,F);
+  let bombs=6;
+  if(fr===2){put(fk-10,B);bombs--;}
+  const nFlag=fr===2?(rnd()<0.6?1:2):[1,2,2,3,3][Math.floor(rnd()*5)];
+  for(const k of shuffle(nb4(fk).filter(k=>g[k]===null)).slice(0,nFlag)){put(k,B);bombs--;}
+  // Köder-Nest: kleine Figur, von 2 Bomben umgeben, weit weg von der Fahne
+  let decoy=-1;
+  if(bombs>=2&&rnd()<0.45+0.35*q){const cs=[];for(let k=20;k<40;k++)if(g[k]===null&&Math.abs(k%10-fc)>=4)cs.push(k);
+    if(cs.length){decoy=cs[Math.floor(rnd()*cs.length)];g[decoy]=-1;
+      for(const k of shuffle(nb4(decoy).filter(k=>g[k]===null)).slice(0,2)){put(k,B);bombs--;}}}
+  // restliche Bomben verteilt, bei hohen Stufen gern eine Gassensperre vorne
+  while(bombs>0){const k=pick(k=>{const r=Math.floor(k/10),c=k%10;if(r===0)return[0,1,4,5,8,9].includes(c)?0.25+0.6*q:0.05;return[0,1,1.2,0.9][r];});put(k,B);bombs--;}
+  if(decoy>=0)g[decoy]=null;
+  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.4,1,2.5,2.5],2:[4,2,1,.5],1:[.5,2,2,1]};
+  const left={};for(const r of RANKS)left[r]=INIT[r];left[F]=0;left[B]=0;
+  if(decoy>=0){const r=[4,5,3][Math.floor(rnd()*3)];put(decoy,r);left[r]--;}
+  const order=[10,9,1];for(const r of[8,3,2,7,6,5,4])for(let n=0;n<left[r];n++)order.push(r);
+  let gen=-1;
+  for(const r of order){
+    const k=pick(k=>{let w=Math.pow(pref[r][Math.floor(k/10)],0.6+q);
+      if(r===SPY&&gen>=0&&nb4(gen).includes(k))w*=5;
+      if(r===9){const m=g.indexOf(10);if(m>=0&&((k%10<5)===(m%10<5)))w*=0.4;}
+      if(r===2&&Math.floor(k/10)===0&&[0,1,4,5,8,9].includes(k%10))w*=1.5;return w;});
+    put(k,r);if(r===9)gen=k;}
+  if(mir)for(let rr=0;rr<4;rr++){const row=g.slice(rr*10,rr*10+10).reverse();for(let c=0;c<10;c++)g[rr*10+c]=row[c];}
+  return g.map(r=>R2C[r]).join('');
+}
+function genSetupPro(q,avoid){
+  const n=1+Math.round(q*q*30),c=[];
+  for(let k=0;k<n;k++){const x=proVariant(q,avoid);if(validCode(x))c.push([setupScore(x),x]);}
+  if(!c.length)return genSetup(100);
+  c.sort((a,b)=>b[0]-a[0]);const top=c.slice(0,Math.max(1,Math.min(4,Math.ceil(c.length/5))));
+  return top[Math.floor(rnd()*top.length)][1];
+}
+// Aufstellung der KI je Stufe: 1–39 wie bisher (steigend), ab 40 Profi-Aufstellungen mit wachsender Qualität
+function aiSetupFor(level,avoid){return level<40?genSetup(Math.round(level*100/60)):genSetupPro((level-40)/60,avoid);}
+
 const PRESETS=[
  {name:'Eckfestung (Fahne links hinten)',code:'262B527262'+'4X3789S456'+'B453287236'+'FB3B54B3B2'},
  {name:'Mittelbunker (Fahne Mitte)',code:'2526226252'+'74X3BB9347'+'86S3BB3768'+'254BFB3452'},
  {name:'Bluff-Ecke (Fahne rechts, Köder links)',code:'26325262B2'+'5927SX4786'+'B4B328537B'+'436253B4BF'},
  {name:'Blitzangriff (starke Front)',code:'9262X26B72'+'5384S74352'+'6B2382B746'+'BFB53243B5'}];
-globalThis.__engine={aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
+globalThis.__engine={genSetupPro,setupScore,aiSetupFor,aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
 
 // ================= UI =================
 if(typeof document!=='undefined'){
@@ -1052,7 +1127,8 @@ function showGameUI(title){
 function startGame(){
   if(setup.some(x=>x===null))return;
   const flipped=maybeRandMirror();
-  me='b';st=newGame(myCode(),genSetup(Math.min(100,Math.round(level*100/60))));ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
+  const _af=store.get('stratego.aiFlags',[]);const _ac=aiSetupFor(level,_af);{const fi=_ac.indexOf('F');store.set('stratego.aiFlags',[fi%10,..._af].slice(0,2));}
+  me='b';st=newGame(myCode(),_ac);ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
   render();renderInfo();say('start',true);setStatus(flipped?'Aufstellung wurde zufällig gespiegelt. Du bist am Zug.':'Du bist am Zug – wähle eine Figur.');autosave();
