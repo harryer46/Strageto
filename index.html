@@ -149,6 +149,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .advice ol.plan{margin:6px 0 0;padding-left:20px}.advice ol.plan li{margin:6px 0;font-size:14.5px}
 .advice ul{margin:6px 0 0;padding-left:18px}.advice li{margin:5px 0;font-size:14.5px}
 .advice li.w{color:light-dark(#9a2b17,#f2a491)}.advice li.g{color:light-dark(#1f5a26,#9fd8a4)}
+.filebtn{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:light-dark(#fff,#2d3438);cursor:pointer;font-weight:600}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
 .mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
@@ -197,6 +198,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
         <details><summary class="mut" style="cursor:pointer;margin:6px 0">Partie als Code auf ein anderes Gerät mitnehmen</summary>
           <textarea id="gameCode" placeholder="Code einer gespeicherten Partie hier einfügen"></textarea>
           <div class="row"><button id="bGExport">Code der Auswahl anzeigen</button><button id="bGCopy">Kopieren</button><button id="bGImport">Code laden</button></div>
+          <div class="row"><label class="filebtn">📂 Datei laden<input type="file" id="gFile" accept=".txt,.stratego,text/plain" hidden></label></div>
         </details>
         <div class="mut" id="gameMsg"></div>
       </div>
@@ -236,7 +238,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
       <div class="row" style="justify-content:space-between"><b class="lvlname" id="gLvl"></b><button id="bGiveUp">Aufgeben</button></div>
       <div class="row"><button id="bAdvise" class="advbtn">🎖 Angriffsplan</button><span class="mut" style="font-size:13px">Der Adjutant plant – merken musst du selbst.</span></div>
       <div id="advice" class="advice hidden"></div>
-      <div class="row" id="gSaveRow"><button id="bGSave">Partie speichern</button><span class="mut" id="gSaveMsg">Wird nach jedem Zug automatisch gesichert.</span></div>
+      <div class="row" id="gSaveRow"><button id="bGSave">Partie speichern</button><button id="bGClip" title="Partie als Code in die Zwischenablage">📋 Code kopieren</button><button id="bGFile" title="Partie als Datei speichern">💾 Als Datei</button><span class="mut" id="gSaveMsg">Wird nach jedem Zug automatisch gesichert.</span></div>
       <div class="mpstat hidden" id="gNet"></div>
       <div class="adv" title="Materialvorteil nach Figurenwerten (nur bekannte Verluste)"><div class="advhd"><span>Du</span><b id="advL">Ausgeglichen</b><span>Gegner</span></div><div class="advbar"><i id="advB"></i><s></s></div></div>
       <div id="advPanel" class="hidden"></div>
@@ -275,8 +277,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.1.1';
+const VERSION='2.1.2';
 const CHANGELOG=/*CL*/[
+ ["2.1.2","2026-12-09","KI wirft keine Aufklärer mehr sinnlos gegen erkannte stärkere Figuren (auch nicht zur Fahnenverteidigung); Aufklärer und Mineure werden wertvoller, je weniger übrig sind. Partie als Code kopieren oder als Datei speichern/laden."],
  ["2.1.1","2026-12-09","KI-Spion: nie mehr in der ersten Reihe, bleibt beim General, zieht nur noch zur Flucht, zum General oder gegen einen erkannten Feldmarschall."],
  ["2.1.0","2026-12-09","Unberechenbarere KI-Aufstellungen ab Stufe 40: Fahne in jeder Spalte und öfter in der zweitletzten Reihe, nie zweimal hintereinander am selben Ort, Köder-Bombennester, Bomben über alle Reihen verteilt, bei hohen Stufen Gassensperren."],
  ["2.0.0","2026-12-09","Neue KI für Stufe 61–100: Wegplanung um Seen, realistische Fahnen-/Bombenschätzung, Enttarnungskosten, Blick auf die beste Antwort des Gegners, kein sinnloses Pendeln. Stufe 100 schlägt die alte Stufe 100 in ca. 85 % der Partien; die alte Stufe 100 ist jetzt Stufe 60."],
@@ -447,7 +450,7 @@ function scoreMove(ai,st,bel,mv,prm,ctx){
       if(r===F)ev+=pr*10000;else if(o==='att'){ev+=pr*VAL[r];pw+=pr;}else if(o==='def')ev-=pr*VAL[p.rank];else ev+=pr*(VAL[r]-VAL[p.rank]);}
     s+=ev;s+=prm.infoW*(1-maxp)*(VAL[p.rank]<=35?1:0.25);
     if(pw>0)s-=prm.dW*pw*threatTo(st,bel,ai,p,mv.to,true,mv.from)*0.8;
-    if(ctx.myFlag>=0&&mdist(mv.to,ctx.myFlag)<=3)s+=35;
+    if(ctx.myFlag>=0&&mdist(mv.to,ctx.myFlag)<=3)s+=35*pw;
     if(mv.to===ctx.flagGuess)s+=20;
   }else{
     const known=p.revealed;
@@ -520,8 +523,8 @@ function beliefsV2(st,ai){
     let sum=0;for(const x of nd)sum+=x[1];bel.set(p.id,nd.map(([r,w])=>[r,w/sum]));});
   return bel;
 }
-function attackEV(pr,d,flagV){let ev=0,pw=0;for(const[r,q]of d){const o=fight(pr,r);
-  if(r===F){ev+=q*flagV;pw+=q;}else if(o==='att'){ev+=q*VAL[r];pw+=q;}else if(o==='def')ev-=q*VAL[pr];else ev+=q*(VAL[r]-VAL[pr]);}return{ev,pw};}
+function attackEV(pr,d,flagV,lossV){const L=lossV||VAL[pr];let ev=0,pw=0,pl=0;for(const[r,q]of d){const o=fight(pr,r);
+  if(r===F){ev+=q*flagV;pw+=q;}else if(o==='att'){ev+=q*VAL[r];pw+=q;}else if(o==='def'){ev-=q*L;pl+=q;}else{ev+=q*(VAL[r]-L);pl+=q;}}return{ev,pw,pl};}
 // schlimmste Antwort des Gegners auf einen Stand (Board-Array), aus Sicht der KI
 function worstReply(board,bel,ai,revSet){
   const side=ai.side,opp=other(side);let worst=0;
@@ -547,6 +550,8 @@ function aiChooseV2(ai,st){
   for(let i=0;i<100;i++){const p=b[i];if(!p)continue;if(p.side===side&&p.rank===F)myFlag=i;
     if(p.side===opp){opps.push(i);let q=0;for(const[r,w]of bel.get(p.id))if(isMovable(r))q+=w;oppMovE+=q;}}
   const late=oppMovE<=6||st.moves>500;
+  let nSc=0,nMi=0;for(const x of b)if(x&&x.side===side){if(x.rank===SCOUT)nSc++;if(x.rank===MINER)nMi++;}
+  const lossV=r=>r===SCOUT?VAL[r]*(1+(8-nSc)/2.5):r===MINER?VAL[r]*(1+(5-nMi)/2):VAL[r];
   const flagV=(late?1500:900)*PV.flagV;
   const D={};for(const i of opps)D[i]=bfsFrom(st,i,side);
   const flagD=myFlag>=0?bfsFrom(st,myFlag,side):null;
@@ -572,19 +577,19 @@ function aiChooseV2(ai,st){
   const sc=[];
   for(const mv of moves){
     const p=b[mv.from],q=b[mv.to];let v=0;
-    if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV);v+=ev;
+    if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank));v+=ev;
       let maxp=0;for(const x of d)maxp=Math.max(maxp,x[1]);
       if(!p.revealed&&maxp<0.99)v-=(REVEAL[p.rank]||0)*(1-pw*0.5);
-      v+=(4+10*s)*(1-maxp)*(VAL[p.rank]<=35?1:0.2);
-      if(myFlag>=0&&intruders.includes(mv.to))v+=40;
+      v+=(4+10*s)*(1-maxp)*(VAL[p.rank]<=35?1:0.2)*(q.moved?1:0.35)*(p.rank===SCOUT?Math.min(1,nSc/4):1);
+      if(myFlag>=0&&intruders.includes(mv.to))v+=40*pw;
     }else{
       v+=1.0*(threatTo(st,bel,ai,p,mv.from,p.revealed,-1)-threatTo(st,bel,ai,p,mv.to,p.revealed||mdist(mv.from,mv.to)>1,mv.from));
       // Ziele: bester erwarteter Gewinn, der näher rückt (echte Wege)
       let goal=0;
       for(const i of opps){const dm=D[i],d0=dm[mv.from],d1=dm[mv.to];if(d1>=d0||d0>=99)continue;
-        const d=bel.get(b[i].id);let{ev,pw}=attackEV(p.rank,d,flagV);
+        const d=bel.get(b[i].id);let{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank));
         if(!p.revealed&&REVEAL[p.rank])ev-=REVEAL[p.rank]*(1-pw*0.5);
-        if(intruders.includes(i))ev+=60;
+        if(intruders.includes(i))ev+=60*pw;
         if(late&&p.rank===MINER){const pf=(d.find(x=>x[0]===F)||[0,0])[1],pb=(d.find(x=>x[0]===B)||[0,0])[1];ev+=pf*800+pb*60;}
         if(ev<=4)continue;const gain=ev*(1/(1+d1)-1/(1+d0));if(gain>goal)goal=gain;}
       v+=goal*(0.9+0.6*s)*PV.goalW;
@@ -1146,17 +1151,20 @@ function reasonText(win,forfeit,oppForfeit){
   return'300 Züge ohne Schlag – Remis.';
 }
 function endGame(forfeit){
+  if(forfeit&&st&&!st.over){st.over=true;st.winner=other(me);st.reason='resign';}
   giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';mode='over';clearAutosave();render();
   const win=!forfeit&&st.winner===me,draw=!forfeit&&st.winner===null;
   if(win){unlocked=Math.max(unlocked,Math.min(100,level+1));store.set('stratego.unlocked',unlocked);}
   if(!draw)say(win?'defeat':'victory',true);
   const btn=[];if(win&&level<100)btn.push(['oNext',`Stufe ${level+1} starten`,1]);
   if(replayOK())btn.push(['oReplay','▶ Replay']);
+  btn.push(['oClip','📋 Code kopieren'],['oFile','💾 Als Datei']);
   btn.push(['oAgain','Nochmal'],['oSetup','Zur Aufstellung'],['oLook','Brett ansehen']);
-  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p>',btn);showAdvPanel();
+  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p><p class="mut" id="oMsg"></p>',btn);showAdvPanel();
   setStatus(win?'Gewonnen!':draw?'Remis':'Verloren');
   if($('oNext'))$('oNext').onclick=()=>{level++;renderLevel();startGame();};
   if($('oReplay'))$('oReplay').onclick=()=>startReplay(0);
+  $('oClip').onclick=()=>exportClip($('oMsg'));$('oFile').onclick=()=>exportFile($('oMsg'));
   $('oAgain').onclick=startGame;$('oSetup').onclick=toSetup;$('oLook').onclick=()=>$('overlay').classList.add('hidden');
 }
 function toSetup(){
@@ -1225,15 +1233,28 @@ function renderGameSaves(){const l=store.get('stratego.saves',[]).filter(validSn
   $('gameSel').innerHTML=l.length?l.map((x,i)=>`<option value="${i}">${esc(x.name||saveLabel(x))}</option>`).join(''):'<option value="">– noch keine gespeichert –</option>';}
 function restore(x){
   if(!validSnap(x))return false;
-  if(kind!=='ai')setKind('ai');level=x.level;renderLevel();me='b';
+  if(kind!=='ai')setKind('ai');renderLevel();level=x.level;me='b';
   st=x.st;me='b';advisorInit();ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');$('gSaveRow').classList.remove('hidden');$('resumeBox').classList.add('hidden');
   for(const t of[...(x.log||[])].reverse())addLog(String(t));lastMove=x.lastMove||null;
   render();renderInfo();bubble(x.ai.level<40?'Ach, da bist du ja wieder!':'Weiter geht’s.');
+  if(st.over){mode='over';render();showAdvPanel();setStatus('Beendete Partie geladen.');if(replayOK())startReplay(0);return true;}
   if(st.turn==='r'){busy=true;aiTurn().then(()=>{busy=false;if(mode==='play'&&!st.over){autosave();setStatus('Du bist am Zug.');}});}else setStatus('Du bist am Zug.');
   return true;}
 const enc=x=>btoa(unescape(encodeURIComponent(JSON.stringify(x))));
 const dec=c=>{try{return JSON.parse(decodeURIComponent(escape(atob(String(c).replace(/\s+/g,'')))));}catch(e){return null;}};
+
+
+// ---------- Export: Zwischenablage & Datei ----------
+function curSnap(){if(kind!=='ai'||!st||!ai)return null;const S=rp?rp.final:st;if(mode==='over'&&!S.over)S.over=true;const x=snapshot();x.st=JSON.parse(JSON.stringify(S));x.name=saveLabel(x)+(S.over?' (beendet)':'');return x;}
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true;}catch(e){try{const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok;}catch(e2){return false;}}}
+async function saveFile(filename,text){
+  try{if(inArtifact&&window.claude){const dl=await window.claude.use('downloads');if(dl){await dl.save({filename,data:text});return true;}}}catch(e){if(inArtifact)return false;}
+  try{const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);return true;}catch(e){return false;}
+}
+const fileName=x=>`stratego-stufe${x.level}-zug${x.st.moves}${x.st.over?'-beendet':''}.txt`;
+async function exportClip(msgEl){const x=curSnap();if(!x)return;const ok=await copyText(enc(x));msgEl.textContent=ok?'Code kopiert – einfach in den Chat einfügen.':'Kopieren nicht möglich – nutze „Als Datei“.';}
+async function exportFile(msgEl){const x=curSnap();if(!x)return;const ok=await saveFile(fileName(x),enc(x));msgEl.textContent=ok?'Datei gespeichert: '+fileName(x):'Speichern abgelehnt oder nicht möglich – nutze „Code kopieren“.';}
 
 // ================= MEHRSPIELER (Trystero + Metered TURN) =================
 /* TURN = Ausweich-Relay über Metered, falls keine Direktverbindung klappt
@@ -1549,6 +1570,12 @@ const gmsg=t=>{$('gameMsg').textContent=t;};
 $('bGSave').onclick=()=>{if(kind!=='ai'||mode!=='play')return;if(busy){$('gSaveMsg').textContent='Speichern geht, sobald du am Zug bist.';return;}
   const l=store.get('stratego.saves',[]).filter(validSnap),x=snapshot();x.name=saveLabel(x);l.unshift(x);while(l.length>20)l.pop();store.set('stratego.saves',l);
   $('gSaveMsg').textContent='Gespeichert: '+x.name;renderGameSaves();};
+$('bGClip').onclick=()=>exportClip($('gSaveMsg'));
+$('bGFile').onclick=()=>exportFile($('gSaveMsg'));
+$('gFile').onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const t=await f.text();e.target.value='';
+  let x=dec(t.trim());if(!validSnap(x)){try{x=JSON.parse(t);}catch(err){x=null;}}
+  if(!validSnap(x))return gmsg('Diese Datei enthält keine gültige Partie.');
+  const l=store.get('stratego.saves',[]).filter(validSnap);x.name=x.name||saveLabel(x);l.unshift(x);while(l.length>20)l.pop();store.set('stratego.saves',l);renderGameSaves();restore(JSON.parse(JSON.stringify(x)));};
 $('bGLoad').onclick=()=>{const l=store.get('stratego.saves',[]).filter(validSnap),x=l[+$('gameSel').value];if(!x)return gmsg('Keine Partie ausgewählt.');
   restore(JSON.parse(JSON.stringify(x)));};
 $('bGDel').onclick=()=>{const l=store.get('stratego.saves',[]).filter(validSnap),i=+$('gameSel').value;if(!l[i])return;
