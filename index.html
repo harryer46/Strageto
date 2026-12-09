@@ -275,8 +275,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.1.0';
+const VERSION='2.1.1';
 const CHANGELOG=/*CL*/[
+ ["2.1.1","2026-12-09","KI-Spion: nie mehr in der ersten Reihe, bleibt beim General, zieht nur noch zur Flucht, zum General oder gegen einen erkannten Feldmarschall."],
  ["2.1.0","2026-12-09","Unberechenbarere KI-Aufstellungen ab Stufe 40: Fahne in jeder Spalte und öfter in der zweitletzten Reihe, nie zweimal hintereinander am selben Ort, Köder-Bombennester, Bomben über alle Reihen verteilt, bei hohen Stufen Gassensperren."],
  ["2.0.0","2026-12-09","Neue KI für Stufe 61–100: Wegplanung um Seen, realistische Fahnen-/Bombenschätzung, Enttarnungskosten, Blick auf die beste Antwort des Gegners, kein sinnloses Pendeln. Stufe 100 schlägt die alte Stufe 100 in ca. 85 % der Partien; die alte Stufe 100 ist jetzt Stufe 60."],
  ["1.8.1","2026-12-08","Adjutant umgebaut zum Angriffsplaner: Stoßrichtung, Ablauf, Ziel und Rückendeckung – nur aus dem, was sichtbar ist. Kein Gedächtnis mehr für aufgedeckte Figuren."],
@@ -435,7 +436,7 @@ function threatTo(st,bel,ai,p,cell,known,skip){
       let loss=o==='att'?VAL[p.rank]:o==='tie'?VAL[p.rank]-VAL[r]:0;
       if(o==='att'&&rec&&rec.length){let best=0;for(const g of rec)if(fight(g.rank,r)==='att')best=Math.max(best,VAL[r]*0.8);loss-=best;}
       if(loss>0)t+=pr*loss;}
-    if(!known)t*=0.6;if(t>worst)worst=t;}
+    if(!known&&p.rank!==SPY)t*=0.6;if(t>worst)worst=t;}
   return worst;
 }
 function scoreMove(ai,st,bel,mv,prm,ctx){
@@ -451,7 +452,7 @@ function scoreMove(ai,st,bel,mv,prm,ctx){
   }else{
     const known=p.revealed;
     s+=prm.dW*(threatTo(st,bel,ai,p,mv.from,known,-1)-threatTo(st,bel,ai,p,mv.to,known||mdist(mv.from,mv.to)>1,mv.from));
-    s+=dRow*(p.rank<=7?1.0:0.4);
+    s+=p.rank===SPY?-Math.abs(dRow)*1.5:dRow*(p.rank<=7?1.0:0.4);
     let op=0;for(const n of NB[mv.to]){const e=b[n];if(e&&e.side===opp){const d=bel.get(e.id);let g=0;
       for(const[r,pr]of d){if(r===F)g+=pr*200;else if(fight(p.rank,r)==='att')g+=pr*VAL[r];}op=Math.max(op,g);}}
     s+=0.2*op*prm.dW;
@@ -590,7 +591,8 @@ function aiChooseV2(ai,st){
       if(mis&&p.id===mis.pid){const dm=D[mis.ti];if(dm[mv.to]<dm[mv.from])v+=10+Math.min(40,mis.val*0.25);else v-=4;}
       // Erkunden: kleine Figuren nach vorne, große nicht ohne Grund bewegen
       const dRow=(rowOf(mv.to)-rowOf(mv.from))*(side==='r'?1:-1);
-      if(p.rank<=4)v+=dRow*0.5;
+      if(p.rank<=4&&p.rank!==SPY)v+=dRow*0.5;
+      if(p.rank===SPY){v-=8;const gi=b.findIndex(x=>x&&x.side===side&&x.rank===9);if(gi>=0){const dg=bfsFrom(st,gi,side);if(dg[mv.to]<dg[mv.from])v+=6;else if(dg[mv.to]>dg[mv.from])v-=6;}}
       if(!p.moved&&p.rank>=7)v-=3+(REVEAL[p.rank]||0)*0.05;
       if(mdist(mv.from,mv.to)>1&&!p.revealed)v-=2;
       // Pendeln vermeiden
@@ -628,7 +630,7 @@ function genSetup(L){
   let bombs=6;const nfb=L<20?1:L<40?2:4;
   for(const k of shuffle(nb4(fk)).slice(0,nfb)){g[k]=B;bombs--;}
   while(bombs>0){const k=pick(k=>pw([0.25,1,2,2.5][Math.floor(k/10)]));g[k]=B;bombs--;}
-  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.3,1,3,3],2:[4,2,1,.5],1:[.5,2,2,1]};
+  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.3,1,3,3],2:[4,2,1,.5],1:[0,1,2.5,1.5]};
   const order=[10,9,1,8,8,3,3,3,3,3,2,2,2,2,2,2,2,2,7,7,7,6,6,6,6,5,5,5,5,4,4,4,4];
   let gen=-1;
   for(const r of order){const k=pick(k=>{let w=pw(pref[r][Math.floor(k/10)]);
@@ -688,7 +690,7 @@ function proVariant(q,avoid){
   // restliche Bomben verteilt, bei hohen Stufen gern eine Gassensperre vorne
   while(bombs>0){const k=pick(k=>{const r=Math.floor(k/10),c=k%10;if(r===0)return[0,1,4,5,8,9].includes(c)?0.25+0.6*q:0.05;return[0,1,1.2,0.9][r];});put(k,B);bombs--;}
   if(decoy>=0)g[decoy]=null;
-  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.4,1,2.5,2.5],2:[4,2,1,.5],1:[.5,2,2,1]};
+  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.4,1,2.5,2.5],2:[4,2,1,.5],1:[0,1,2.5,1.5]};
   const left={};for(const r of RANKS)left[r]=INIT[r];left[F]=0;left[B]=0;
   if(decoy>=0){const r=[4,5,3][Math.floor(rnd()*3)];put(decoy,r);left[r]--;}
   const order=[10,9,1];for(const r of[8,3,2,7,6,5,4])for(let n=0;n<left[r];n++)order.push(r);
