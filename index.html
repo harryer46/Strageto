@@ -167,7 +167,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 <body>
 <div id="updban"></div>
 <header>
-  <h1>Stratego · Feldlager</h1>
+  <h1>Strageto</h1>
   <div class="row" style="margin:0;gap:14px"><label class="mut">Animation <select id="animSel" style="flex:none;min-height:36px;padding:4px 8px"><option value="1.6">Langsam</option><option value="1" selected>Normal</option><option value="0.55">Schnell</option><option value="0">Aus</option></select></label><label class="mut" title="Neue Versionen automatisch laden, sobald gerade keine Partie läuft"><input type="checkbox" id="autoUpd" checked> Auto-Update</label><span class="mut" id="verLbl"></span><span class="mut" id="unlk"></span></div>
 </header>
 <div id="main">
@@ -277,8 +277,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.1.2';
+const VERSION='2.1.3';
 const CHANGELOG=/*CL*/[
+ ["2.1.3","2026-12-10","Neue Überschrift: Strageto."],
  ["2.1.2","2026-12-09","KI wirft keine Aufklärer mehr sinnlos gegen erkannte stärkere Figuren (auch nicht zur Fahnenverteidigung); Aufklärer und Mineure werden wertvoller, je weniger übrig sind. Partie als Code kopieren oder als Datei speichern/laden."],
  ["2.1.1","2026-12-09","KI-Spion: nie mehr in der ersten Reihe, bleibt beim General, zieht nur noch zur Flucht, zum General oder gegen einen erkannten Feldmarschall."],
  ["2.1.0","2026-12-09","Unberechenbarere KI-Aufstellungen ab Stufe 40: Fahne in jeder Spalte und öfter in der zweitletzten Reihe, nie zweimal hintereinander am selben Ort, Köder-Bombennester, Bomben über alle Reihen verteilt, bei hohen Stufen Gassensperren."],
