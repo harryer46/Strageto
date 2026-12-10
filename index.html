@@ -277,8 +277,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.1.3';
+const VERSION='2.1.4';
 const CHANGELOG=/*CL*/[
+ ["2.1.4","2026-12-10","KI-Aufstellung: höchstens 3 Aufklärer in der ersten Reihe, jede Gasse vorne mit einer soliden Figur (5–7) besetzt."],
  ["2.1.3","2026-12-10","Neue Überschrift: Strageto."],
  ["2.1.2","2026-12-09","KI wirft keine Aufklärer mehr sinnlos gegen erkannte stärkere Figuren (auch nicht zur Fahnenverteidigung); Aufklärer und Mineure werden wertvoller, je weniger übrig sind. Partie als Code kopieren oder als Datei speichern/laden."],
  ["2.1.1","2026-12-09","KI-Spion: nie mehr in der ersten Reihe, bleibt beim General, zieht nur noch zur Flucht, zum General oder gegen einen erkannten Feldmarschall."],
@@ -641,7 +642,7 @@ function genSetup(L){
   let gen=-1;
   for(const r of order){const k=pick(k=>{let w=pw(pref[r][Math.floor(k/10)]);
       if(r===1&&gen>=0&&nb4(gen).includes(k))w*=4;
-      if(r===2&&Math.floor(k/10)===0&&[0,1,4,5,8,9].includes(k%10))w*=1.5;return w;});
+      if(r===2&&Math.floor(k/10)===0){if([0,1,4,5,8,9].includes(k%10))w*=1.5;let n=0;for(let c=0;c<10;c++)if(g[c]===SCOUT)n++;if(n>=4)w=0.0001;}return w;});
     g[k]=r;if(r===9)gen=k;}
   if(rnd()<0.5)for(let rr=0;rr<4;rr++){const row=g.slice(rr*10,rr*10+10).reverse();for(let c=0;c<10;c++)g[rr*10+c]=row[c];}
   return g.map(r=>R2C[r]).join('');
@@ -696,16 +697,21 @@ function proVariant(q,avoid){
   // restliche Bomben verteilt, bei hohen Stufen gern eine Gassensperre vorne
   while(bombs>0){const k=pick(k=>{const r=Math.floor(k/10),c=k%10;if(r===0)return[0,1,4,5,8,9].includes(c)?0.25+0.6*q:0.05;return[0,1,1.2,0.9][r];});put(k,B);bombs--;}
   if(decoy>=0)g[decoy]=null;
-  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.4,1,2.5,2.5],2:[4,2,1,.5],1:[0,1,2.5,1.5]};
+  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2.2,2,1.5,1],4:[2.2,2,1.5,1],3:[.4,1,2.5,2.5],2:[1.3,2.2,1.4,.6],1:[0,1,2.5,1.5]};
   const left={};for(const r of RANKS)left[r]=INIT[r];left[F]=0;left[B]=0;
   if(decoy>=0){const r=[4,5,3][Math.floor(rnd()*3)];put(decoy,r);left[r]--;}
-  const order=[10,9,1];for(const r of[8,3,2,7,6,5,4])for(let n=0;n<left[r];n++)order.push(r);
+  // Gassen vorne zuerst mit soliden Figuren (5–7) besetzen
+  for(const L of shuffle([[0,1],[4,5],[8,9]])){const free=L.filter(c=>g[c]===null);if(!free.length)continue;
+    const opts=[7,6,5].filter(r=>left[r]>0);if(!opts.length)break;const r=opts[Math.floor(rnd()*opts.length)];
+    put(free[Math.floor(rnd()*free.length)],r);left[r]--;}
+  const order=[10,9,1];for(const r of[8,3,7,6,5,4,2])for(let n=0;n<left[r];n++)order.push(r);
   let gen=-1;
   for(const r of order){
     const k=pick(k=>{let w=Math.pow(pref[r][Math.floor(k/10)],0.6+q);
       if(r===SPY&&gen>=0&&nb4(gen).includes(k))w*=5;
       if(r===9){const m=g.indexOf(10);if(m>=0&&((k%10<5)===(m%10<5)))w*=0.4;}
-      if(r===2&&Math.floor(k/10)===0&&[0,1,4,5,8,9].includes(k%10))w*=1.5;return w;});
+      if(r===2&&Math.floor(k/10)===0){let n=0;for(let c=0;c<10;c++)if(g[c]===SCOUT)n++;if(n>=3)w=0;}
+      return w;});
     put(k,r);if(r===9)gen=k;}
   if(mir)for(let rr=0;rr<4;rr++){const row=g.slice(rr*10,rr*10+10).reverse();for(let c=0;c<10;c++)g[rr*10+c]=row[c];}
   return g.map(r=>R2C[r]).join('');
