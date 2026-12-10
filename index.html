@@ -150,6 +150,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
 .advice ul{margin:6px 0 0;padding-left:18px}.advice li{margin:5px 0;font-size:14.5px}
 .advice li.w{color:light-dark(#9a2b17,#f2a491)}.advice li.g{color:light-dark(#1f5a26,#9fd8a4)}
 .filebtn{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:light-dark(#fff,#2d3438);cursor:pointer;font-weight:600}
+.plog{font-size:14px;text-align:left;background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tabs button.on{background:var(--brass);color:#1d1a10;border-color:#a8861b}
 .mpstat{background:light-dark(#efe9da,#1b2023);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0}
@@ -277,8 +278,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.1.4';
+const VERSION='2.2.0';
 const CHANGELOG=/*CL*/[
+ ["2.2.0","2026-12-10","KI mit Spielplänen (Blitzangriff, Festung, Abnutzung, Täuschung): Der Plan bestimmt Aufstellung und Spielweise und wird je nach Spielverlauf gewechselt. Am Spielende siehst du, welchen Plan die KI wann verfolgt hat."],
  ["2.1.4","2026-12-10","KI-Aufstellung: höchstens 3 Aufklärer in der ersten Reihe, jede Gasse vorne mit einer soliden Figur (5–7) besetzt."],
  ["2.1.3","2026-12-10","Neue Überschrift: Strageto."],
  ["2.1.2","2026-12-09","KI wirft keine Aufklärer mehr sinnlos gegen erkannte stärkere Figuren (auch nicht zur Fahnenverteidigung); Aufklärer und Mineure werden wertvoller, je weniger übrig sind. Partie als Code kopieren oder als Datei speichern/laden."],
@@ -494,6 +496,36 @@ function aiChoose(ai,st){
   return{mv:sc[0].mv,kind:'normal',close:sc.length>1&&sc[0].s-sc[1].s<5,alt:sc.length>1?sc[1].mv:null};
 }
 
+
+// ================= SPIELPLÄNE der KI =================
+// Ein Plan bestimmt Aufstellung UND Spielweise; während der Partie wird er an die Lage angepasst.
+const PLANS={
+  blitz:{name:'Blitzangriff',goalW:1.5,reveal:0.5,info:1.3,flank:5,defend:1.0,bluff:0.2,adv:1.4,probe:-10},
+  festung:{name:'Festung',goalW:0.8,reveal:1.3,info:0.8,flank:0,defend:2.0,bluff:0.2,adv:0.2},
+  abnutzung:{name:'Abnutzung',goalW:1.0,reveal:1.0,info:1.6,flank:0,defend:1.2,bluff:0.3,adv:0.6},
+  taeuschung:{name:'Täuschung',goalW:0.9,reveal:1.6,info:1.1,flank:1,defend:1.2,bluff:1.4,adv:0.5}};
+const FLANKC=[[0,1,2,3],[4,5],[6,7,8,9]],FLANKN=['linke Flanke','Mitte','rechte Flanke'];
+function planLabel(p){return PLANS[p.key].name+(p.key==='blitz'||p.key==='taeuschung'?` (${FLANKN[p.flank]})`:'');}
+function weakestFlank(st,side,exclude){const opp=other(side);let best=0,bv=1e9;
+  for(let f=0;f<3;f++){if(f===exclude)continue;let n=0;for(let i=0;i<100;i++){const p=st.board[i];if(p&&p.side===opp&&FLANKC[f].includes(i%10))n++;}
+    const v=n/FLANKC[f].length;if(v<bv){bv=v;best=f;}}return best;}
+function replan(ai,st,intr){
+  const pl=ai.plan;if(!pl||st.moves-pl.since<30)return null;
+  const side=ai.side,opp=other(side),wp=winProb(st,side);
+  const oppMarDead=st.captured[opp].includes(10),haveBig=st.board.some(x=>x&&x.side===side&&(x.rank===9||x.rank===10));
+  let want=null,reason='',flank=pl.flank;
+  if(intr>=2&&pl.key!=='festung'){want='festung';reason='Gegner dringt zur Fahne vor';}
+  else if(oppMarDead&&haveBig&&pl.key!=='blitz'){want='blitz';reason='gegnerischer Feldmarschall gefallen';flank=weakestFlank(st,side,-1);}
+  else if(wp<0.33&&pl.key!=='taeuschung'){want='taeuschung';reason='Rückstand – jetzt bluffen statt tauschen';flank=weakestFlank(st,side,-1);}
+  else if(wp>0.68&&pl.key!=='abnutzung'){want='abnutzung';reason='Vorsprung – vereinfachen und tauschen';}
+  else if(pl.key==='festung'&&intr===0&&st.moves-pl.since>40){want=wp>=0.5?'blitz':'abnutzung';reason='Fahne wieder sicher';flank=weakestFlank(st,side,-1);}
+  else if(pl.key==='blitz'&&st.noCap>=40&&st.moves-pl.since>=40){want='blitz';flank=weakestFlank(st,side,pl.flank);reason='Angriff festgefahren – Flankenwechsel';}
+  else if(pl.key!=='blitz'&&st.noCap>=60){want='blitz';flank=weakestFlank(st,side,-1);reason='zu lange kein Schlag – Patt aufbrechen';}
+  if(!want)return null;
+  ai.plan={key:want,flank,since:st.moves,log:[...pl.log,{move:st.moves,key:want,flank,reason}]};
+  return ai.plan;
+}
+
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
 const PV=Object.assign({mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
@@ -559,6 +591,8 @@ function aiChooseV2(ai,st){
   const flagD=myFlag>=0?bfsFrom(st,myFlag,side):null;
   const intruders=myFlag>=0?opps.filter(i=>b[i].moved&&flagD[i]<=5):[];
   const h=st.hist[side];
+  const planChanged=!!replan(ai,st,intruders.length);
+  const P=ai.plan?PLANS[ai.plan.key]:PLANS.abnutzung,FL=ai.plan?FLANKC[ai.plan.flank]:null,RV=r=>(REVEAL[r]||0)*P.reveal;
   const baseWorst=worstReply(b,bel,ai,new Set());
   // Mission: eine Figur bekommt ein festes Ziel und verfolgt es über mehrere Züge
   const cellOf=id=>{for(let i=0;i<100;i++)if(b[i]&&b[i].id===id)return i;return -1;};
@@ -581,26 +615,34 @@ function aiChooseV2(ai,st){
     const p=b[mv.from],q=b[mv.to];let v=0;
     if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank));v+=ev;
       let maxp=0;for(const x of d)maxp=Math.max(maxp,x[1]);
-      if(!p.revealed&&maxp<0.99)v-=(REVEAL[p.rank]||0)*(1-pw*0.5);
-      v+=(4+10*s)*(1-maxp)*(VAL[p.rank]<=35?1:0.2)*(q.moved?1:0.35)*(p.rank===SCOUT?Math.min(1,nSc/4):1);
-      if(myFlag>=0&&intruders.includes(mv.to))v+=40*pw;
+      if(!p.revealed&&maxp<0.99)v-=RV(p.rank)*(1-pw*0.5);
+      v+=(4+10*s)*P.info*(1-maxp)*(VAL[p.rank]<=35?1:0.2)*(q.moved?1:0.35)*(p.rank===SCOUT?Math.min(1,nSc/4):1);
+      if(myFlag>=0&&intruders.includes(mv.to))v+=40*pw*P.defend;
     }else{
       v+=1.0*(threatTo(st,bel,ai,p,mv.from,p.revealed,-1)-threatTo(st,bel,ai,p,mv.to,p.revealed||mdist(mv.from,mv.to)>1,mv.from));
       // Ziele: bester erwarteter Gewinn, der näher rückt (echte Wege)
       let goal=0;
       for(const i of opps){const dm=D[i],d0=dm[mv.from],d1=dm[mv.to];if(d1>=d0||d0>=99)continue;
         const d=bel.get(b[i].id);let{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank));
-        if(!p.revealed&&REVEAL[p.rank])ev-=REVEAL[p.rank]*(1-pw*0.5);
-        if(intruders.includes(i))ev+=60*pw;
+        if(!p.revealed&&REVEAL[p.rank])ev-=RV(p.rank)*(1-pw*0.5);
+        if(intruders.includes(i))ev+=60*pw*P.defend;
         if(late&&p.rank===MINER){const pf=(d.find(x=>x[0]===F)||[0,0])[1],pb=(d.find(x=>x[0]===B)||[0,0])[1];ev+=pf*800+pb*60;}
-        if(ev<=4)continue;const gain=ev*(1/(1+d1)-1/(1+d0));if(gain>goal)goal=gain;}
-      v+=goal*(0.9+0.6*s)*PV.goalW;
+        const th=(P.probe!=null&&p.rank>=4&&p.rank<=7&&b[i].moved)?P.probe:4;if(ev<=th)continue;const gain=Math.max(ev,6)*(1/(1+d1)-1/(1+d0));if(gain>goal)goal=gain;}
+      v+=goal*(0.9+0.6*s)*PV.goalW*P.goalW;
       if(mis&&p.id===mis.pid){const dm=D[mis.ti];if(dm[mv.to]<dm[mv.from])v+=10+Math.min(40,mis.val*0.25);else v-=4;}
       // Erkunden: kleine Figuren nach vorne, große nicht ohne Grund bewegen
       const dRow=(rowOf(mv.to)-rowOf(mv.from))*(side==='r'?1:-1);
-      if(p.rank<=4&&p.rank!==SPY)v+=dRow*0.5;
+      if(p.rank<=4&&p.rank!==SPY)v+=dRow*0.5*(0.5+P.adv);
+      // Plan: Stoß über die gewählte Flanke
+      if(FL&&P.flank&&p.rank>=3&&p.rank!==SPY){const inTo=FL.includes(mv.to%10),inFrom=FL.includes(mv.from%10);
+        if(inTo&&dRow>0)v+=P.flank*(p.rank>=6?1.2:0.8);if(inTo&&!inFrom)v+=P.flank*0.6;}
+      // Plan: Bluff – unbekannte kleine Figur geht selbstbewusst auf bekannte stärkere zu
+      if(P.bluff>0.5&&!p.revealed&&p.rank>=3&&p.rank<=5){for(const i of opps){const d=bel.get(b[i].id);if(d.length!==1)continue;const r=d[0][0];
+        if(isMovable(r)&&r>p.rank&&r<=8){const dd=mdist(mv.from,i)-mdist(mv.to,i);if(dd>0&&mdist(mv.to,i)>=2){v+=P.bluff*3*dd;break;}}}}
+      // Plan Festung: Verteidiger bleiben nahe der Fahne
+      if(P.defend>1.5&&flagD&&p.rank>=6&&flagD[mv.from]<=3&&flagD[mv.to]>flagD[mv.from])v-=6*(P.defend-1);
       if(p.rank===SPY){v-=8;const gi=b.findIndex(x=>x&&x.side===side&&x.rank===9);if(gi>=0){const dg=bfsFrom(st,gi,side);if(dg[mv.to]<dg[mv.from])v+=6;else if(dg[mv.to]>dg[mv.from])v-=6;}}
-      if(!p.moved&&p.rank>=7)v-=3+(REVEAL[p.rank]||0)*0.05;
+      if(!p.moved&&p.rank>=7)v-=3+RV(p.rank)*0.05;
       if(mdist(mv.from,mv.to)>1&&!p.revealed)v-=2;
       // Pendeln vermeiden
       const mine=h.filter(x=>x.id===p.id).slice(-4);
@@ -621,7 +663,7 @@ function aiChooseV2(ai,st){
     const w=worstReply(nb,bel,ai,rs);x.v-=(0.55+0.35*s)*(w-baseWorst)*PV.replyW;}
   const sig=(PV.noise||22)*Math.pow(1-s,1.6)+0.2;for(const x of sc)x.v+=gauss()*sig;
   sc.sort((a,c)=>c.v-a.v);
-  return{mv:sc[0].mv,kind:'normal',close:sc.length>1&&sc[0].v-sc[1].v<4,alt:sc.length>1?sc[1].mv:null};
+  return{mv:sc[0].mv,kind:'normal',close:sc.length>1&&sc[0].v-sc[1].v<4,alt:sc.length>1?sc[1].mv:null,planChanged};
 }
 
 function genSetup(L){
@@ -662,7 +704,7 @@ function setupScore(c){
   let decoy=0;for(let k=0;k<40;k++)if(g[k]===B&&Math.abs(k%10-fc)>=3){const r=Math.floor(k/10),cc=k%10;if([[r,cc-1],[r,cc+1],[r-1,cc],[r+1,cc]].some(([a,b])=>at(a,b)===B))decoy++;}
   sc+=Math.min(decoy,3)*0.9;
   // Gassen: in jeder Gasse vorne eine solide Figur
-  for(const L of[[0,1],[4,5],[8,9]]){const v=L.map(cc=>at(0,cc));if(v.some(x=>x>=5&&x<=8))sc+=0.8;if(v.every(x=>x===SCOUT||x===SPY))sc-=0.8;}
+
   // Spion beim General, Feldmarschall und General auf verschiedenen Seiten
   const gi=g.indexOf(9),mi=g.indexOf(10),si=g.indexOf(SPY);
   if(Math.abs(Math.floor(gi/10)-Math.floor(si/10))+Math.abs(gi%10-si%10)===1)sc+=1.5;
@@ -670,68 +712,84 @@ function setupScore(c){
   if(Math.floor(mi/10)===0)sc-=1;if(Math.floor(gi/10)===0)sc-=0.6;
   // Mineure nicht alle vorne, Aufklärer eher vorne
   let mBack=0,sFront=0;for(let k=0;k<40;k++){if(g[k]===MINER&&k>=20)mBack++;if(g[k]===SCOUT&&k<20)sFront++;}
-  sc+=Math.min(mBack,3)*0.4+Math.min(sFront,5)*0.25;
+  sc+=Math.min(mBack,3)*0.4;
   // keine Bomben in der vordersten Reihe ohne Sinn (max. 1)
   let bFront=0;for(let k=0;k<10;k++)if(g[k]===B)bFront++;if(bFront>1)sc-=1.5*(bFront-1);
   let bBack=0;for(let k=30;k<40;k++)if(g[k]===B)bBack++;if(bBack>3)sc-=0.8*(bBack-3);
   return sc;
 }
-function proVariant(q,avoid){
-  avoid=avoid||[];
+function proVariant(q,avoid,plan){
+  avoid=avoid||[];plan=plan||{key:'abnutzung',flank:1};
+  const K=plan.key,FLc=FLANKC[plan.flank]||[4,5];
   const g=Array(40).fill(null),put=(k,r)=>{g[k]=r;};
   const nb4=k=>{const r=Math.floor(k/10),c=k%10,o=[];if(c>0)o.push(k-1);if(c<9)o.push(k+1);if(r>0)o.push(k-10);if(r<3)o.push(k+10);return o;};
   const pick=wf=>{let tot=0;const cs=[];for(let k=0;k<40;k++)if(g[k]===null){const w=Math.max(0,wf(k));if(w>0){cs.push([k,w]);tot+=w;}}
     if(!cs.length){for(let k=0;k<40;k++)if(g[k]===null)return k;}let x=rnd()*tot;for(const[k,w]of cs){x-=w;if(x<=0)return k;}return cs[cs.length-1][0];};
-  // Fahne: jede Spalte, öfter mal zweite Reihe, nicht dort wie in den letzten Partien
-  const mir=rnd()<0.5;let fc=0;for(let t=0;t<30;t++){fc=Math.floor(rnd()*10);const fin=mir?9-fc:fc;if(!avoid.some(a=>Math.abs(a-fin)<=1))break;}
-  const fr=rnd()<0.2+0.08*q?2:3,fk=fr*10+fc;put(fk,F);
-  let bombs=6;
+  // Code-Spalten = Brettspalten; Spiegeln würde die geplante Flanke verfälschen, daher hier nicht.
+  // --- Fahne je nach Plan ---
+  const colOK=c=>!avoid.some(a=>Math.abs(a-c)<=1);
+  const choose=cands=>{const ok=cands.filter(colOK);const pool=ok.length?ok:cands;return pool[Math.floor(rnd()*pool.length)];};
+  let fc,fr;
+  if(K==='blitz'){fc=choose(plan.flank===0?[6,7,8,9]:plan.flank===2?[0,1,2,3]:[0,1,8,9]);fr=rnd()<0.15?2:3;}
+  else if(K==='festung'){fc=choose([0,1,2,7,8,9]);fr=3;}
+  else if(K==='taeuschung'){fc=choose([1,2,3,4,5,6,7,8]);fr=rnd()<0.5?2:3;}
+  else{fc=choose([0,1,2,3,4,5,6,7,8,9]);fr=rnd()<0.2+0.08*q?2:3;}
+  const fk=fr*10+fc;put(fk,F);let bombs=6;
   if(fr===2){put(fk-10,B);bombs--;}
-  const nFlag=fr===2?(rnd()<0.6?1:2):[1,2,2,3,3][Math.floor(rnd()*5)];
+  const nFlag=K==='festung'?3:K==='taeuschung'?1:fr===2?1:(rnd()<0.5?2:3);
   for(const k of shuffle(nb4(fk).filter(k=>g[k]===null)).slice(0,nFlag)){put(k,B);bombs--;}
-  // Köder-Nest: kleine Figur, von 2 Bomben umgeben, weit weg von der Fahne
-  let decoy=-1;
-  if(bombs>=2&&rnd()<0.45+0.35*q){const cs=[];for(let k=20;k<40;k++)if(g[k]===null&&Math.abs(k%10-fc)>=4)cs.push(k);
-    if(cs.length){decoy=cs[Math.floor(rnd()*cs.length)];g[decoy]=-1;
-      for(const k of shuffle(nb4(decoy).filter(k=>g[k]===null)).slice(0,2)){put(k,B);bombs--;}}}
-  // restliche Bomben verteilt, bei hohen Stufen gern eine Gassensperre vorne
-  while(bombs>0){const k=pick(k=>{const r=Math.floor(k/10),c=k%10;if(r===0)return[0,1,4,5,8,9].includes(c)?0.25+0.6*q:0.05;return[0,1,1.2,0.9][r];});put(k,B);bombs--;}
-  if(decoy>=0)g[decoy]=null;
-  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2.2,2,1.5,1],4:[2.2,2,1.5,1],3:[.4,1,2.5,2.5],2:[1.3,2.2,1.4,.6],1:[0,1,2.5,1.5]};
+  // --- Köder-Nester (Täuschung: zwei, sonst je nach Qualität eins) ---
+  const decoys=[];const nests=K==='taeuschung'?2:(K==='festung'?0:(rnd()<0.35+0.35*q?1:0));
+  for(let n=0;n<nests&&bombs>=2;n++){const cs=[];for(let k=20;k<40;k++)if(g[k]===null&&Math.abs(k%10-fc)>=3&&!decoys.some(d=>Math.abs(d%10-k%10)<3))cs.push(k);
+    if(!cs.length)break;const d=cs[Math.floor(rnd()*cs.length)];g[d]=-1;decoys.push(d);
+    for(const k of shuffle(nb4(d).filter(k=>g[k]===null)).slice(0,2)){put(k,B);bombs--;}}
+  // --- restliche Bomben je nach Plan ---
+  while(bombs>0){const k=pick(k=>{const r=Math.floor(k/10),c=k%10,lane=[0,1,4,5,8,9].includes(c);
+      if(K==='festung')return r===0?(lane?1.2:0.1):(Math.abs(c-fc)<=3?1.5:0.4);
+      if(K==='blitz')return FLc.includes(c)?0.05:(r===0?0.1:[0,1,1.3,1][r]);
+      return r===0?(lane?0.25+0.5*q:0.05):[0,1,1.2,0.9][r];});put(k,B);bombs--;}
+  for(const d of decoys)g[d]=null;
+  // --- Figuren: Grundvorlieben × Plan ---
+  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.4,1,2.5,2.5],2:[2,2,1.2,.6],1:[0,1,2.5,1.5]};
+  const planW=(r,k)=>{const row=Math.floor(k/10),c=k%10,inF=FLc.includes(c),near=Math.abs(c-fc)<=3;
+    if(K==='blitz'){if(r>=7&&r<=10)return inF?(row<=1?3:1.5):0.45;if(r===SCOUT)return inF&&row<=1?1.6:1;if(r===MINER)return inF?1.4:1;return 1;}
+    if(K==='festung'){if(r>=8)return(row>=2?2:0.6)*(near?2:0.8);if(r>=4&&r<=6)return row===0?1.5:1;if(r===SCOUT)return row===0?0.6:1.1;return 1;}
+    if(K==='abnutzung'){if(r===SCOUT)return row<=1?1.8:0.7;if(r>=8)return row===1?1.3:1;return 1;}
+    if(K==='taeuschung'){if(r===10||r===9)return row>=2?2.5:0.3;if(r===4||r===5)return row===0?1.8:1;if(r===SCOUT)return row===1?1.5:1;return 1;}
+    return 1;};
   const left={};for(const r of RANKS)left[r]=INIT[r];left[F]=0;left[B]=0;
-  if(decoy>=0){const r=[4,5,3][Math.floor(rnd()*3)];put(decoy,r);left[r]--;}
-  // Gassen vorne zuerst mit soliden Figuren (5–7) besetzen
-  for(const L of shuffle([[0,1],[4,5],[8,9]])){const free=L.filter(c=>g[c]===null);if(!free.length)continue;
-    const opts=[7,6,5].filter(r=>left[r]>0);if(!opts.length)break;const r=opts[Math.floor(rnd()*opts.length)];
-    put(free[Math.floor(rnd()*free.length)],r);left[r]--;}
-  const order=[10,9,1];for(const r of[8,3,7,6,5,4,2])for(let n=0;n<left[r];n++)order.push(r);
+  for(const d of decoys){const r=[4,5,3].find(x=>left[x]>0);if(r!=null){put(d,r);left[r]--;}}
+  const order=[10,9,1];for(const r of[8,7,3,6,5,4,2])for(let n=0;n<left[r];n++)order.push(r);
   let gen=-1;
   for(const r of order){
-    const k=pick(k=>{let w=Math.pow(pref[r][Math.floor(k/10)],0.6+q);
+    const k=pick(k=>{let w=Math.pow(pref[r][Math.floor(k/10)],0.6+q)*planW(r,k);
       if(r===SPY&&gen>=0&&nb4(gen).includes(k))w*=5;
-      if(r===9){const m=g.indexOf(10);if(m>=0&&((k%10<5)===(m%10<5)))w*=0.4;}
-      if(r===2&&Math.floor(k/10)===0){let n=0;for(let c=0;c<10;c++)if(g[c]===SCOUT)n++;if(n>=3)w=0;}
+      if(r===9&&K!=='blitz'){const m=g.indexOf(10);if(m>=0&&((k%10<5)===(m%10<5)))w*=0.4;}
       return w;});
     put(k,r);if(r===9)gen=k;}
-  if(mir)for(let rr=0;rr<4;rr++){const row=g.slice(rr*10,rr*10+10).reverse();for(let c=0;c<10;c++)g[rr*10+c]=row[c];}
   return g.map(r=>R2C[r]).join('');
 }
-function genSetupPro(q,avoid){
+function genSetupPro(q,avoid,plan){
   const n=1+Math.round(q*q*30),c=[];
-  for(let k=0;k<n;k++){const x=proVariant(q,avoid);if(validCode(x))c.push([setupScore(x),x]);}
+  for(let k=0;k<n;k++){const x=proVariant(q,avoid,plan);if(validCode(x))c.push([setupScore(x),x]);}
   if(!c.length)return genSetup(100);
   c.sort((a,b)=>b[0]-a[0]);const top=c.slice(0,Math.max(1,Math.min(4,Math.ceil(c.length/5))));
   return top[Math.floor(rnd()*top.length)][1];
 }
 // Aufstellung der KI je Stufe: 1–39 wie bisher (steigend), ab 40 Profi-Aufstellungen mit wachsender Qualität
-function aiSetupFor(level,avoid){return level<40?genSetup(Math.round(level*100/60)):genSetupPro((level-40)/60,avoid);}
+function pickPlan(){const r=rnd();const key=r<0.3?'blitz':r<0.55?'festung':r<0.8?'abnutzung':'taeuschung';
+  const flank=key==='blitz'?(rnd()<0.8?(rnd()<0.5?0:2):1):Math.floor(rnd()*3);return{key,flank};}
+function aiSetupPlan(level,avoid){const p=pickPlan();
+  const code=level<40?genSetup(Math.round(level*100/60)):genSetupPro((level-40)/60,avoid,p);
+  return{code,plan:{key:p.key,flank:p.flank,since:0,log:[{move:0,key:p.key,flank:p.flank,reason:'Startplan'}]}};}
+function aiSetupFor(level,avoid){return aiSetupPlan(level,avoid).code;}
 
 const PRESETS=[
  {name:'Eckfestung (Fahne links hinten)',code:'262B527262'+'4X3789S456'+'B453287236'+'FB3B54B3B2'},
  {name:'Mittelbunker (Fahne Mitte)',code:'2526226252'+'74X3BB9347'+'86S3BB3768'+'254BFB3452'},
  {name:'Bluff-Ecke (Fahne rechts, Köder links)',code:'26325262B2'+'5927SX4786'+'B4B328537B'+'436253B4BF'},
  {name:'Blitzangriff (starke Front)',code:'9262X26B72'+'5384S74352'+'6B2382B746'+'BFB53243B5'}];
-globalThis.__engine={genSetupPro,setupScore,aiSetupFor,aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
+globalThis.__engine={aiSetupPlan,PLANS,planLabel,genSetupPro,setupScore,aiSetupFor,aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
 
 // ================= UI =================
 if(typeof document!=='undefined'){
@@ -749,6 +807,7 @@ const LINES={
  tie:{low:['Beide weg? Okay…','Unentschieden, auch gut.'],high:['Ein fairer Tausch.','Patt. Das kostet uns beide.']},
  bomb:{low:['BUMM! 😄','Hab ich da eine Bombe hingestellt?'],high:['Meine Bomben stehen nicht zufällig da.','Boom.']},
  think:{low:['Hmm…','Moment…','Ene, mene, muh…'],high:['Interessant…','Ich sehe, was du vorhast.','Hm.']},
+ plan:{low:['Hmm… ich mach jetzt was anderes!','Neuer Plan!','Moment, ich hab eine Idee.'],high:['Zeit für einen anderen Ansatz.','Ich passe meine Strategie an.','Interessant. Dann eben anders.']},
  victory:{low:['Ich hab gewonnen?! Echt jetzt?','Wow, ich bin selbst überrascht!'],high:['Deine Fahne gehört mir.','Gut gespielt – aber nicht gut genug.']},
  defeat:{low:['Gut gemacht! Ich hab viel gelernt.','Na gut, du warst besser.'],high:['Respekt. Das hatte ich nicht kommen sehen.','Glückwunsch. Nächste Stufe?']}};
 
@@ -1126,6 +1185,7 @@ async function aiTurn(){
   const c=aiChoose(ai,st);if(!c)return;
   let t=450+rnd()*700;if(c.close)t+=500+rnd()*800;if(c.kind==='blunder')t*=0.6;if(st.board[c.mv.to])t+=300;t=Math.min(t,2600);
   if(c.close&&rnd()<0.15)say('think',true);
+  if(c.planChanged)say('plan');
   if(c.alt&&!ai.v2&&ai.eff<70&&rnd()<0.12){await sleep(t*0.5);const el=$('board').children[vIdx(c.alt.from)];if(el)el.classList.add('touch');await sleep(500);if(el)el.classList.remove('touch');t*=0.5;}
   await sleep(t);
   await doMove(c.mv);
@@ -1141,8 +1201,8 @@ function showGameUI(title){
 function startGame(){
   if(setup.some(x=>x===null))return;
   const flipped=maybeRandMirror();
-  const _af=store.get('stratego.aiFlags',[]);const _ac=aiSetupFor(level,_af);{const fi=_ac.indexOf('F');store.set('stratego.aiFlags',[fi%10,..._af].slice(0,2));}
-  me='b';st=newGame(myCode(),_ac);ai=makeAI('r',level);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
+  const _af=store.get('stratego.aiFlags',[]);const _sp=aiSetupPlan(level,_af);const _ac=_sp.code;{const fi=_ac.indexOf('F');store.set('stratego.aiFlags',[fi%10,..._af].slice(0,2));}
+  me='b';st=newGame(myCode(),_ac);ai=makeAI('r',level);ai.plan=_sp.plan;st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
   render();renderInfo();say('start',true);setStatus(flipped?'Aufstellung wurde zufällig gespiegelt. Du bist am Zug.':'Du bist am Zug – wähle eine Figur.');autosave();
@@ -1167,7 +1227,8 @@ function endGame(forfeit){
   if(replayOK())btn.push(['oReplay','▶ Replay']);
   btn.push(['oClip','📋 Code kopieren'],['oFile','💾 Als Datei']);
   btn.push(['oAgain','Nochmal'],['oSetup','Zur Aufstellung'],['oLook','Brett ansehen']);
-  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p><p class="mut" id="oMsg"></p>',btn);showAdvPanel();
+  const planTxt=ai&&ai.plan?'<p class="plog"><b>Plan der KI:</b> '+ai.plan.log.map((e,i)=>esc((i?`Zug ${e.move}: `:'')+PLANS[e.key].name+(e.key==='blitz'||e.key==='taeuschung'?` (${FLANKN[e.flank]})`:'')+(i?` – ${e.reason}`:''))).join(' → ')+'</p>':'';
+  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+planTxt+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p><p class="mut" id="oMsg"></p>',btn);showAdvPanel();
   setStatus(win?'Gewonnen!':draw?'Remis':'Verloren');
   if($('oNext'))$('oNext').onclick=()=>{level++;renderLevel();startGame();};
   if($('oReplay'))$('oReplay').onclick=()=>startReplay(0);
@@ -1227,7 +1288,7 @@ setInterval(()=>{if(updV&&$('autoUpd').checked&&canAutoReload())doUpdate();},250
 // ================= SPEICHERN / LADEN (KI-Partien) =================
 const SAVE_V=1;
 function snapshot(){return{v:SAVE_V,t:Date.now(),level,st:JSON.parse(JSON.stringify(st)),
-  ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat},
+  ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat,plan:ai.plan||null},
   log:[...$('log').children].map(d=>d.textContent).slice(0,80),lastMove};}
 const fmtT=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
 function saveLabel(x){return`Stufe ${x.level} · Zug ${x.st.moves} · ${fmtT(x.t)}`;}
@@ -1241,7 +1302,7 @@ function renderGameSaves(){const l=store.get('stratego.saves',[]).filter(validSn
 function restore(x){
   if(!validSnap(x))return false;
   if(kind!=='ai')setKind('ai');renderLevel();level=x.level;me='b';
-  st=x.st;me='b';advisorInit();ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;
+  st=x.st;me='b';advisorInit();ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;ai.plan=x.ai.plan||null;
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');$('gSaveRow').classList.remove('hidden');$('resumeBox').classList.add('hidden');
   for(const t of[...(x.log||[])].reverse())addLog(String(t));lastMove=x.lastMove||null;
   render();renderInfo();bubble(x.ai.level<40?'Ach, da bist du ja wieder!':'Weiter geht’s.');
