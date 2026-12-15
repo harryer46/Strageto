@@ -197,7 +197,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
         <h2>Gegner wählen</h2>
         <div class="row"><input type="range" id="lvl" min="1" max="100" value="1"><b id="lvlnum" style="font:700 22px Oswald;width:44px;text-align:right">1</b></div>
         <div class="lvlname" id="lvlname"></div><div class="mut" id="lvldesc"></div>
-        <label class="row mut"><input type="checkbox" id="freeLvl"> Alle 100 Stufen frei wählbar (sonst nach Siegen freigeschaltet)</label>
+        <label class="row mut"><input type="checkbox" id="freeLvl"> Alle 100 Stufen frei wählbar (sonst ab Stufe 50, jeder Sieg schaltet 10 Stufen weiter frei)</label>
         <h2>Gespeicherte Partien</h2>
         <div class="row"><select id="gameSel"></select><button id="bGLoad">Laden</button><button id="bGDel">Löschen</button></div>
         <details><summary class="mut" style="cursor:pointer;margin:6px 0">Partie als Code auf ein anderes Gerät mitnehmen</summary>
@@ -282,8 +282,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.5.0';
+const VERSION='2.5.1';
 const CHANGELOG=/*CL*/[
+ ["2.5.1","2026-12-15","Standard-Schwierigkeit Stufe 50; Stufen 1–50 sind frei, jeder Sieg schaltet 10 Stufen weiter frei."],
  ["2.5.0","2026-12-15","Bluffs im Replay sichtbar (🎭-Markierung, Erklärung, Ergebnis, Sprung zum nächsten Bluff). KI blufft häufiger und gezielt gegen aufgedeckte Figuren – nur wenn du noch eine verdeckte Figur von ihr fürchten musst. Heereswissen: Die KI zählt deine Restfiguren, tauscht gezielt ab, um danach die stärkste Figur zu haben, und drückt über die Flanke, auf der deine Großen nicht stehen. Vorteil (durchgezogen) und Siegchance (gestrichelt) in einem Graphen."],
  ["2.4.0","2026-12-15","Spion gegen Feldmarschall: KI erkennt deinen Feldmarschall, hält ihren Spion aus der Reichweite aller anderen Figuren, legt Spionfallen (Lauerfeld neben dem nächsten Schlagfeld), setzt gezielt billige Köder und blufft mit verdeckten Figuren, als wären sie der Spion. Der Spion flieht nie mehr vor dem Feldmarschall, sondern schlägt zu."],
  ["2.3.0","2026-12-15","KI blufft: abhängig davon, was sie über deine Figuren weiß und was du über ihre weißt – nur wenn ein Erfolg wahrscheinlich ist. Standhalten statt fliehen, Attrappen bleiben stehen, sie lernt über Partien hinweg, wie leicht du auf Bluffs hereinfällst. Am Spielende: Bluff-Bilanz."],
@@ -1007,7 +1008,7 @@ const LINES={
 
 let kind='ai',me='b',hide=new Set();
 let mode='setup',setup=Array(40).fill(null),selType=10,swapSel=-1,st=null,ai=null,sel=-1,targets=[],lastMove=null,busy=false;
-let unlocked=store.get('stratego.unlocked',1),level=Math.min(store.get('stratego.level',1),unlocked),giveUpArmed=false,bubbleT=0;
+const UNLOCK0=50,UNLOCKSTEP=10;let unlocked=Math.max(UNLOCK0,store.get('stratego.unlocked',UNLOCK0)),level=Math.min(store.get('stratego.level',UNLOCK0),unlocked),giveUpArmed=false,bubbleT=0;
 const op=()=>other(me);
 const flip=()=>me==='r';
 const vIdx=i=>flip()?99-i:i;               // kanonisch <-> Ansicht (symmetrisch)
@@ -1426,9 +1427,10 @@ function endGame(forfeit){
   if(forfeit&&st&&!st.over){st.over=true;st.winner=other(me);st.reason='resign';}
   giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';mode='over';clearAutosave();render();
   const win=!forfeit&&st.winner===me,draw=!forfeit&&st.winner===null;
-  if(win){unlocked=Math.max(unlocked,Math.min(100,level+1));store.set('stratego.unlocked',unlocked);}
+  const newMax=win?Math.min(100,level+UNLOCKSTEP):0,gained=win&&newMax>unlocked;
+  if(gained){unlocked=newMax;store.set('stratego.unlocked',unlocked);}
   if(!draw)say(win?'defeat':'victory',true);
-  const btn=[];if(win&&level<100)btn.push(['oNext',`Stufe ${level+1} starten`,1]);
+  const btn=[];if(win&&level<100)btn.push(['oNext',`Stufe ${Math.min(100,level+UNLOCKSTEP)} starten`,1]);
   if(replayOK())btn.push(['oReplay','▶ Replay']);
   btn.push(['oClip','📋 Code kopieren'],['oFile','💾 Als Datei']);
   btn.push(['oAgain','Nochmal'],['oSetup','Zur Aufstellung'],['oLook','Brett ansehen']);
@@ -1436,7 +1438,7 @@ function endGame(forfeit){
   const bs=ai&&ai.bluffStats;const bluffTxt=bs&&ai.v2?`<p class="plog"><b>Bluffs der KI:</b> ${bs.tries?`${bs.tries} versucht – ${bs.ok} ${bs.ok===1?'hat':'haben'} gewirkt, ${bs.called} ${bs.called===1?'wurde':'wurden'} durchschaut`:'keine – die Lage hat es nicht hergegeben'}.</p>`:'';
   overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+planTxt+bluffTxt+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p><p class="mut" id="oMsg"></p>',btn);showAdvPanel();
   setStatus(win?'Gewonnen!':draw?'Remis':'Verloren');
-  if($('oNext'))$('oNext').onclick=()=>{level++;renderLevel();startGame();};
+  if($('oNext'))$('oNext').onclick=()=>{level=Math.min(100,level+UNLOCKSTEP);renderLevel();startGame();};
   if($('oReplay'))$('oReplay').onclick=()=>startReplay(0);
   $('oClip').onclick=()=>exportClip($('oMsg'));$('oFile').onclick=()=>exportFile($('oMsg'));
   $('oAgain').onclick=startGame;$('oSetup').onclick=toSetup;$('oLook').onclick=()=>$('overlay').classList.add('hidden');
