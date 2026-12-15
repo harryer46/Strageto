@@ -289,8 +289,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.8.0';
+const VERSION='2.9.0';
 const CHANGELOG=/*CL*/[
+ ["2.9.0","2026-12-15","KI experimentiert: Sie probiert Taktiken aus (mehr bluffen, Köder-Fallen, Bluffs gegen Aufgedeckte, schwache Flanke, Abtausch, Druck, Fahnenjagd), misst nach 14 Zügen ihre Siegchance, wiederholt was wirkt und verwirft den Rest – über Partien hinweg gelernt. Kann sie eine deiner bekannten hohen Figuren jagen, hat die Jagd Vorrang. Stufe 80+ lernt außerdem, welche Startpläne gegen dich gewinnen. Experimente stehen im Endbildschirm."],
  ["2.8.0","2026-12-15","Münzwurf entscheidet, wer beginnt. KI verteidigt die Fahne vorausschauend (Wettlauf: wie schnell kommt deine Figur hin, wer blockt, wer bewacht). Weniger Planwechsel – Festung nur bei echter Fahnengefahr, danach zurück zum ursprünglichen Plan. Stufe 100 wählt offensivere Pläne; jede Aufstellung auf jeder Stufe folgt einem Plan. KI jagt deine bekannten Räuber in ihrer Hälfte gezielter."],
  ["2.7.0","2026-12-15","KI schützt ihre Fahne vor offenen Aufklärer-Linien und Nachbarn (auch vor unbewegten Aufklärern). Neue Bluff-Art: Köder-Bluff mit Rückendeckung – wer den Bluff durchschaut und angreift, wird von einer verdeckten stärkeren Figur daneben geschlagen."],
  ["2.6.0","2026-12-15","KI liest Annäherungen: Wer gezielt auf eine ihrer bekannten Figuren zugeht, gilt als stärker – wer auf ihren Feldmarschall zuschleicht, als möglicher Spion. Sie lernt über mehrere Partien, wie oft du dabei bluffst. Köder vor bekannten Figuren werden auch erkannt, wenn die angebotene Figur verdeckt ist."],
@@ -595,7 +596,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -820,7 +821,40 @@ function trapBel(st,ai,bel,mv,p){
     let sum=0;const nd=d.map(([r,w])=>{const k=isMovable(r)&&fight(r,p.rank)==='att'?1+5*sus:1;sum+=w*k;return[r,w*k];});
     if(!out)out=new Map(bel);out.set(e.id,nd.map(([r,w])=>[r,w/sum]));}
   return out;}
-function aiChooseV2(ai,st){
+// ================= EXPLOITS AUSPROBIEREN (lernend, über Partien hinweg) =================
+// Die KI testet Taktiken; was ihre Siegchance hebt, wird wiederholt, was nicht wirkt, verworfen.
+// Solange sie eine deiner bekannten hohen Figuren jagen kann, hat die Jagd Vorrang – dann wird nicht experimentiert.
+const EXPLOITS={
+  bluffMore:{name:'Mehr bluffen',pv:{bnet:3,bpa:0.42,bfear:0.5,bcheap:1.2}},
+  trapBait:{name:'Köder-Fallen mit Rückendeckung',pv:{bbait:1.8,bnet:4}},
+  bluffRev:{name:'Bluffs gegen Aufgedeckte',pv:{brev:2,bnet:4}},
+  flank:{name:'Schwache Flanke drücken',pv:{xflank:2.6}},
+  trade:{name:'Gezielt abtauschen',pv:{army:2.2}},
+  aggro:{name:'Druck machen',pv:{goalW:1.5,replyW:1.25}},
+  flagHunt:{name:'Fahnenjagd',pv:{flagV:0.65}}};
+const EXWIN=14;
+function exStats(){return globalThis.__EXS||(globalThis.__EXS={});}
+function huntActive(st,ai){const side=ai.side,b=st.board;
+  for(let i=0;i<100;i++){const e=b[i];if(!e||e.side===side)continue;const kr=e.revealed?e.rank:(ai.mem&&ai.mem.get(e.id));if(kr==null||!isMovable(kr)||kr<7)continue;
+    for(let j=0;j<100;j++){const y=b[j];if(!y||y.side!==side||!isMovable(y.rank))continue;if(fight(y.rank,kr)==='att'&&mdist(i,j)<=5)return true;}}
+  return false;}
+function exploitStep(ai,st){
+  if(!ai.v2||!PV.explore)return null;const S=exStats();if(!ai.ex)ai.ex={cur:null,log:[]};const X=ai.ex,side=ai.side;
+  const wp=winProb(st,side),hunt=huntActive(st,ai);
+  const close=(tag)=>{const c=X.cur;const r=(wp-c.wp0)*100;const k=S[c.key]||(S[c.key]={n:0,sum:0});k.n++;k.sum+=r;if(k.n>30){k.n*=0.9;k.sum*=0.9;}
+    X.log.push({move:st.moves,key:c.key,ev:tag==='hunt'?'hunt':r>1?'ok':'drop',r:Math.round(r)});X.cur=null;return r;};
+  if(X.cur){X.cur.left--;
+    if(hunt){close('hunt');return null;}
+    if(X.cur.left<=0){const key=X.cur.key,r=close('end');if(r>1){X.cur={key,wp0:wp,left:EXWIN};X.log.push({move:st.moves,key,ev:'again'});}}}
+  if(hunt)return null;
+  if(!X.cur){const keys=Object.keys(EXPLOITS),N=keys.reduce((a,k)=>a+((S[k]&&S[k].n)||0),0)+1,last=X.log.length?X.log[X.log.length-1].key:null;
+    let best=null,bv=-1e9;for(const k of keys){const t=S[k]||{n:0,sum:0};const m=t.n?t.sum/t.n:0;const u=m+PV.exC*Math.sqrt(Math.log(N+1)/(t.n+0.5))+(k===last?-3:0)+rnd()*0.5;if(u>bv){bv=u;best=k;}}
+    X.cur={key:best,wp0:wp,left:EXWIN};X.log.push({move:st.moves,key:best,ev:'start'});}
+  return X.cur?EXPLOITS[X.cur.key].pv:null;}
+function aiChooseV2(ai,st){const ov=exploitStep(ai,st);if(!ov)return aiChooseV2core(ai,st);
+  const old={};for(const k in ov){old[k]=PV[k];PV[k]=ov[k];}
+  try{return aiChooseV2core(ai,st);}finally{for(const k in old)PV[k]=old[k];}}
+function aiChooseV2core(ai,st){
   const s=ai.v2,side=ai.side,opp=other(side),b=st.board;
   const moves=legalMoves(st,side);if(!moves.length)return null;
   const bel=beliefsV2(st,ai);
@@ -1061,7 +1095,12 @@ function genSetupPro(q,avoid,plan){
   return top[Math.floor(rnd()*top.length)][1];
 }
 // Aufstellung der KI je Stufe: 1–39 wie bisher (steigend), ab 40 Profi-Aufstellungen mit wachsender Qualität
-function pickPlan(level){const r=rnd(),off=(level||50)>=80;const key=off?(r<0.42?'blitz':r<0.72?'abnutzung':r<0.9?'taeuschung':'festung'):(r<0.3?'blitz':r<0.55?'festung':r<0.8?'abnutzung':'taeuschung');
+function pickPlan(level){const r=rnd(),off=(level||50)>=80;
+  // gegen diesen Spieler gelernt: welche Startpläne haben gewonnen?
+  const PS=globalThis.__PLS;if(off&&PS&&rnd()<0.85){const ks=['blitz','abnutzung','taeuschung','festung'],N=ks.reduce((a,k)=>a+((PS[k]&&PS[k].n)||0),0)+1;let best=null,bv=-1;
+    for(const k of ks){const t=PS[k]||{n:0,w:0};const u=(t.w+1)/(t.n+2)+0.5*Math.sqrt(Math.log(N+1)/(t.n+1))+rnd()*0.05;if(u>bv){bv=u;best=k;}}
+    return{key:best,flank:best==='blitz'?(rnd()<0.8?(rnd()<0.5?0:2):1):Math.floor(rnd()*3)};}
+  const key=off?(r<0.42?'blitz':r<0.72?'abnutzung':r<0.9?'taeuschung':'festung'):(r<0.3?'blitz':r<0.55?'festung':r<0.8?'abnutzung':'taeuschung');
   const flank=key==='blitz'?(rnd()<0.8?(rnd()<0.5?0:2):1):Math.floor(rnd()*3);return{key,flank};}
 function aiSetupPlan(level,avoid){const p=pickPlan(level);
   // Jede Aufstellung folgt dem Plan; die Stufe bestimmt nur, wie sorgfältig sie ausgearbeitet ist
@@ -1496,8 +1535,8 @@ function showGameUI(title){
 function startGame(){
   if(setup.some(x=>x===null))return;
   const flipped=maybeRandMirror();
-  const _af=store.get('stratego.aiFlags',[]);const _sp=aiSetupPlan(level,_af);const _ac=_sp.code;{const fi=_ac.indexOf('F');store.set('stratego.aiFlags',[fi%10,..._af].slice(0,2));}
-  me='b';st=newGame(myCode(),_ac);ai=makeAI('r',level);ai.plan=_sp.plan;ai.bluffTrust=store.get('stratego.bluffTrust',0.9);ai.hon=store.get('stratego.honesty',null);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
+  globalThis.__PLS=store.get('stratego.planStats',null);const _af=store.get('stratego.aiFlags',[]);const _sp=aiSetupPlan(level,_af);const _ac=_sp.code;{const fi=_ac.indexOf('F');store.set('stratego.aiFlags',[fi%10,..._af].slice(0,2));}
+  me='b';st=newGame(myCode(),_ac);ai=makeAI('r',level);ai.plan=_sp.plan;ai.bluffTrust=store.get('stratego.bluffTrust',0.9);ai.hon=store.get('stratego.honesty',null);globalThis.__EXS=store.get('stratego.exploits',{});st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
   render();renderInfo();say('start',true);
@@ -1530,6 +1569,9 @@ function reasonText(win,forfeit,oppForfeit){
 }
 function endGame(forfeit){
   if(ai&&ai.v2&&ai.bluffTrust!=null)store.set('stratego.bluffTrust',ai.bluffTrust);
+  if(ai&&ai.v2&&globalThis.__EXS)store.set('stratego.exploits',globalThis.__EXS);
+  if(ai&&ai.level>=80&&ai.plan&&ai.plan.log&&ai.plan.log[0]&&!st._plsDone){st._plsDone=1;const PS=store.get('stratego.planStats',{}),k=ai.plan.log[0].key,t=PS[k]||(PS[k]={n:0,w:0});t.n++;if(st.winner===ai.side)t.w++;else if(!st.winner)t.w+=0.5;
+    if(t.n>20){t.n*=0.9;t.w*=0.9;}store.set('stratego.planStats',PS);}
   if(ai&&ai.v2&&ai.hon){const h=ai.hon,k=Math.min(1,30/Math.max(1,h.ok+h.bad));store.set('stratego.honesty',{ok:h.ok*k,bad:h.bad*k});}
   if(forfeit&&st&&!st.over){st.over=true;st.winner=other(me);st.reason='resign';}
   giveUpArmed=false;$('bGiveUp').textContent='Aufgeben';mode='over';clearAutosave();render();
@@ -1542,8 +1584,10 @@ function endGame(forfeit){
   btn.push(['oClip','📋 Code kopieren'],['oFile','💾 Als Datei']);
   btn.push(['oAgain','Nochmal'],['oSetup','Zur Aufstellung'],['oLook','Brett ansehen']);
   const planTxt=ai&&ai.plan?'<p class="plog"><b>Plan der KI:</b> '+ai.plan.log.map((e,i)=>esc((i?`Zug ${e.move}: `:'')+PLANS[e.key].name+(e.key==='blitz'||e.key==='taeuschung'?` (${FLANKN[e.flank]})`:'')+(i?` – ${e.reason}`:''))).join(' → ')+'</p>':'';
+  const EXE={ok:'✓ hat gewirkt',drop:'✗ verworfen',again:'↻ wiederholt',hunt:'⏸ Jagd hatte Vorrang'};
+  const exTxt=ai&&ai.ex&&ai.ex.log.length?'<p class="plog"><b>Experimente der KI:</b> '+ai.ex.log.filter(e=>e.ev!=='start').slice(-8).map(e=>esc(`Zug ${e.move}: ${EXPLOITS[e.key].name} – ${EXE[e.ev]}${e.r!=null&&e.ev!=='again'?` (${e.r>0?'+':''}${e.r} % Siegchance)`:''}`)).join(' · ')+'</p>':'';
   const bs=ai&&ai.bluffStats;const bluffTxt=bs&&ai.v2?`<p class="plog"><b>Bluffs der KI:</b> ${bs.tries?`${bs.tries} versucht – ${bs.ok} ${bs.ok===1?'hat':'haben'} gewirkt, ${bs.called} ${bs.called===1?'wurde':'wurden'} durchschaut`:'keine – die Lage hat es nicht hergegeben'}.</p>`:'';
-  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+planTxt+bluffTxt+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p><p class="mut" id="oMsg"></p>',btn);showAdvPanel();
+  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+planTxt+exTxt+bluffTxt+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p><p class="mut" id="oMsg"></p>',btn);showAdvPanel();
   setStatus(win?'Gewonnen!':draw?'Remis':'Verloren');
   if($('oNext'))$('oNext').onclick=()=>{level=Math.min(100,level+UNLOCKSTEP);renderLevel();startGame();};
   if($('oReplay'))$('oReplay').onclick=()=>startReplay(0);
@@ -1603,7 +1647,7 @@ setInterval(()=>{if(updV&&$('autoUpd').checked&&canAutoReload())doUpdate();},250
 // ================= SPEICHERN / LADEN (KI-Partien) =================
 const SAVE_V=1;
 function snapshot(){return{v:SAVE_V,t:Date.now(),level,st:JSON.parse(JSON.stringify(st)),
-  ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],hintW:[...(ai.hintW||[])],spyH:[...(ai.spyH||[])],hon:ai.hon||null,tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat,plan:ai.plan||null,bluffTrust:ai.bluffTrust,bluffStats:ai.bluffStats},
+  ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],hintW:[...(ai.hintW||[])],spyH:[...(ai.spyH||[])],hon:ai.hon||null,ex:ai.ex||null,tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat,plan:ai.plan||null,bluffTrust:ai.bluffTrust,bluffStats:ai.bluffStats},
   log:[...$('log').children].map(d=>d.textContent).slice(0,80),lastMove};}
 const fmtT=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
 function saveLabel(x){return`Stufe ${x.level} · Zug ${x.st.moves} · ${fmtT(x.t)}`;}
@@ -1617,7 +1661,7 @@ function renderGameSaves(){const l=store.get('stratego.saves',[]).filter(validSn
 function restore(x){
   if(!validSnap(x))return false;
   if(kind!=='ai')setKind('ai');renderLevel();level=x.level;me='b';
-  st=x.st;me='b';advisorInit();ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.hintW=new Map(x.ai.hintW||[]);ai.spyH=new Map(x.ai.spyH||[]);if(x.ai.hon)ai.hon=x.ai.hon;ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;ai.plan=x.ai.plan||null;if(x.ai.bluffTrust!=null)ai.bluffTrust=x.ai.bluffTrust;if(x.ai.bluffStats)ai.bluffStats=x.ai.bluffStats;
+  st=x.st;me='b';advisorInit();ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.hintW=new Map(x.ai.hintW||[]);ai.spyH=new Map(x.ai.spyH||[]);if(x.ai.hon)ai.hon=x.ai.hon;if(x.ai.ex)ai.ex=x.ai.ex;ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;ai.plan=x.ai.plan||null;if(x.ai.bluffTrust!=null)ai.bluffTrust=x.ai.bluffTrust;if(x.ai.bluffStats)ai.bluffStats=x.ai.bluffStats;
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');$('gSaveRow').classList.remove('hidden');$('resumeBox').classList.add('hidden');
   for(const t of[...(x.log||[])].reverse())addLog(String(t));lastMove=x.lastMove||null;
   render();renderInfo();bubble(x.ai.level<40?'Ach, da bist du ja wieder!':'Weiter geht’s.');
