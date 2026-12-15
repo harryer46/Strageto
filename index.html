@@ -278,8 +278,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.3.0';
+const VERSION='2.4.0';
 const CHANGELOG=/*CL*/[
+ ["2.4.0","2026-12-15","Spion gegen Feldmarschall: KI erkennt deinen Feldmarschall, hält ihren Spion aus der Reichweite aller anderen Figuren, legt Spionfallen (Lauerfeld neben dem nächsten Schlagfeld), setzt gezielt billige Köder und blufft mit verdeckten Figuren, als wären sie der Spion. Der Spion flieht nie mehr vor dem Feldmarschall, sondern schlägt zu."],
  ["2.3.0","2026-12-15","KI blufft: abhängig davon, was sie über deine Figuren weiß und was du über ihre weißt – nur wenn ein Erfolg wahrscheinlich ist. Standhalten statt fliehen, Attrappen bleiben stehen, sie lernt über Partien hinweg, wie leicht du auf Bluffs hereinfällst. Am Spielende: Bluff-Bilanz."],
  ["2.2.0","2026-12-10","KI mit Spielplänen (Blitzangriff, Festung, Abnutzung, Täuschung): Der Plan bestimmt Aufstellung und Spielweise und wird je nach Spielverlauf gewechselt. Am Spielende siehst du, welchen Plan die KI wann verfolgt hat."],
  ["2.1.4","2026-12-10","KI-Aufstellung: höchstens 3 Aufklärer in der ersten Reihe, jede Gasse vorne mit einer soliden Figur (5–7) besetzt."],
@@ -529,7 +530,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -665,10 +666,12 @@ function bluffBonus(st,ai,bel,ctx,mv,flagD,FL){
     if(!isMovable(er)||fight(p.rank,er)==='att')continue;            //    (schlägt unsere Figur ihn, ist es kein Bluff)
     // Menschliche Deutung: Wer selbstbewusst auf eine bekannte Figur zugeht, wirkt stärker als sie.
     // Leichtgläubigkeit c wird aus den Reaktionen des Gegners gelernt (bluffTrust).
-    const c=Math.max(0.1,Math.min(0.85,0.55*ai.bluffTrust));
-    const gP=c*(-VAL[er])+(1-c)*ctx.T[er].mov;                        // 2) Abschreckung aus Gegnersicht
+    let c=Math.max(0.1,Math.min(0.85,0.55*ai.bluffTrust)),gP,fear;
+    if(er===10){ // Gegenbluff gegen den Feldmarschall: nur glaubwürdig, solange unser Spion lebt und unerkannt ist
+      const spy=b.find(x=>x&&x.side===side&&x.rank===SPY);if(!spy||spy.revealed)continue;
+      const cs=Math.min(0.75,(ctx.FT[10]*3+0.25)*ai.bluffTrust);gP=cs*(-VAL[10])+(1-cs)*ctx.T[10].mov;fear=cs;}
+    else{gP=c*(-VAL[er])+(1-c)*ctx.T[er].mov;fear=c+(1-c)*ctx.FT[er];}
     const pA=sigm(gP/12);
-    const fear=c+(1-c)*ctx.FT[er];                                    // 3) Furcht seiner Figur
     if(pA>(PV.bpa??0.3)||fear<(PV.bfear??0.6))continue;
     let esc=0;for(const m of NB[n]){if(!b[m]&&m!==mv.to)esc++;}       // 4) er muss ausweichen können
     if(!esc)continue;
@@ -682,6 +685,25 @@ function bluffBonus(st,ai,bel,ctx,mv,flagD,FL){
     if(net>(PV.bnet??8)&&(!best||net>best.net))best={net,eid:e.id,why};}
   return best;
 }
+
+// ================= Spion gegen Feldmarschall =================
+// Kann irgendeine gegnerische Figur dieses Feld im nächsten Zug angreifen? (Nachbarn + Aufklärer-Linien)
+function spyExposure(b,bel,side,cell,skipFrom){
+  let other=0,mar=0;
+  for(const n of NB[cell]){if(n===skipFrom)continue;const e=b[n];if(!e||e.side===side)continue;const d=bel.get(e.id);
+    let pm=0,p10=0;for(const[r,q]of d){if(isMovable(r))pm+=q;if(r===10)p10+=q;}
+    mar=Math.max(mar,p10);other=Math.max(other,pm-p10);}
+  for(const[dr,dc]of DIRS){let r=rowOf(cell)+dr,c=cell%10+dc,k=0;while(r>=0&&r<10&&c>=0&&c<10){const j=r*10+c;if(LAKE.has(j))break;const e=b[j];
+      if(e&&j!==skipFrom){if(e.side!==side&&k>0){const d=bel.get(e.id);const ps=(d.find(x=>x[0]===SCOUT)||[0,0])[1];other=Math.max(other,ps);}break;}r+=dr;c+=dc;k++;}}
+  return{other,mar};
+}
+function marshalInfo(b,bel,side){const out=[];for(let i=0;i<100;i++){const e=b[i];if(!e||e.side===side)continue;const d=bel.get(e.id);const p=(d.find(x=>x[0]===10)||[0,0])[1];if(p>=0.6)out.push({i,p,known:d.length===1});}return out;}
+// Lauerfelder: neben einem Feld, auf das der Feldmarschall als Nächstes wahrscheinlich schlägt – aber nicht neben ihm selbst
+function ambushCells(b,side,mars){const A=new Map();
+  for(const m of mars){for(const t of NB[m.i]){const y=b[t];if(!y||y.side!==side||y.rank===SPY||y.rank===B)continue;
+      const lure=y.revealed?(fight(10,y.rank)==='att'?0.8:0.1):0.55;
+      for(const a of NB[t]){if(a===m.i||NB[m.i].includes(a))continue;if(b[a]&&!(b[a].side===side&&b[a].rank===SPY))continue;A.set(a,Math.max(A.get(a)||0,lure*m.p));}}}
+  return A;}
 
 function aiChooseV2(ai,st){
   const s=ai.v2,side=ai.side,opp=other(side),b=st.board;
@@ -701,8 +723,11 @@ function aiChooseV2(ai,st){
   const planChanged=!!replan(ai,st,intruders.length);
   const P=ai.plan?PLANS[ai.plan.key]:PLANS.abnutzung,FL=ai.plan?FLANKC[ai.plan.flank]:null,RV=r=>(REVEAL[r]||0)*P.reveal;
   const BC=PV.bluff?bluffContext(st,ai,bel):null;let bluffPick=new Map();
+  const MARS=marshalInfo(b,bel,side),AMB=MARS.length?ambushCells(b,side,MARS):new Map();
+  const spyCell=b.findIndex(x=>x&&x.side===side&&x.rank===SPY);
+  const spyNow=spyCell>=0?spyExposure(b,bel,side,spyCell,-1):null;
   // Standhalten-Bluff: Gefahr für verdeckte Figuren nach Angriffs-Wahrscheinlichkeit aus Gegnersicht
-  const thr=(p,cell,skip,rev)=>{if(!BC||rev)return threatTo(st,bel,ai,p,cell,rev,skip);let worst=0;for(const n of NB[cell]){if(n===skip)continue;const e=b[n];if(!e||e.side===side)continue;const d=bel.get(e.id);let t=0;for(const[r,pr]of d){if(!isMovable(r))continue;const o=fight(r,p.rank);const loss=o==='att'?VAL[p.rank]:o==='tie'?VAL[p.rank]-VAL[r]:0;if(loss>0)t+=pr*loss;}t*=attackProb(BC.T,d,{moved:true});if(t>worst)worst=t;}return worst;};
+  const thr=(p,cell,skip,rev)=>{if(!BC||rev||p.rank===SPY)return threatTo(st,bel,ai,p,cell,rev||p.rank===SPY,skip);let worst=0;for(const n of NB[cell]){if(n===skip)continue;const e=b[n];if(!e||e.side===side)continue;const d=bel.get(e.id);let t=0;for(const[r,pr]of d){if(!isMovable(r))continue;const o=fight(r,p.rank);const loss=o==='att'?VAL[p.rank]:o==='tie'?VAL[p.rank]-VAL[r]:0;if(loss>0)t+=pr*loss;}t*=attackProb(BC.T,d,{moved:true});if(t>worst)worst=t;}return worst;};
   const baseWorst=worstReply(b,bel,ai,new Set());
   // Mission: eine Figur bekommt ein festes Ziel und verfolgt es über mehrere Züge
   const cellOf=id=>{for(let i=0;i<100;i++)if(b[i]&&b[i].id===id)return i;return -1;};
@@ -754,7 +779,17 @@ function aiChooseV2(ai,st){
         if(isMovable(r)&&r>p.rank&&r<=8){const dd=mdist(mv.from,i)-mdist(mv.to,i);if(dd>0&&mdist(mv.to,i)>=2){v+=P.bluff*3*dd;break;}}}}
       // Plan Festung: Verteidiger bleiben nahe der Fahne
       if(P.defend>1.5&&flagD&&p.rank>=6&&flagD[mv.from]<=3&&flagD[mv.to]>flagD[mv.from])v-=6*(P.defend-1);
-      if(p.rank===SPY){v-=8;const gi=b.findIndex(x=>x&&x.side===side&&x.rank===9);if(gi>=0){const dg=bfsFrom(st,gi,side);if(dg[mv.to]<dg[mv.from])v+=6;else if(dg[mv.to]>dg[mv.from])v-=6;}}
+      if(p.rank===SPY){
+        const ex=spyExposure(b,bel,side,mv.to,mv.from);
+        // Schutzzone: kein Feld, das eine andere Figur (oder der Feldmarschall selbst) im nächsten Zug erreichen kann – außer beim Bluff
+        if(ex.other>0.15||ex.mar>0.3)v-=250*Math.max(ex.other,ex.mar);
+        if(spyNow&&spyNow.other>0.15&&ex.other<=0.15&&ex.mar<=0.3)v+=60+150*spyNow.other; // vor anderen Figuren dringend fliehen (neben dem Feldmarschall wird zugeschlagen, nicht geflohen)
+        if(AMB.size){const aw=AMB.get(mv.to);if(aw&&ex.other<=0.15&&ex.mar<=0.3)v+=120*aw;
+          else{let best=99;const dS=bfsFrom(st,mv.to,side),d0=bfsFrom(st,mv.from,side);let b0=99;for(const a of AMB.keys()){best=Math.min(best,dS[a]);b0=Math.min(b0,d0[a]);}if(best<b0)v+=12;}}
+        else{v-=8;const gi=b.findIndex(x=>x&&x.side===side&&x.rank===9);if(gi>=0){const dg=bfsFrom(st,gi,side);if(dg[mv.to]<dg[mv.from])v+=6;else if(dg[mv.to]>dg[mv.from])v-=6;}}}
+      // Köder: Spion lauert schon – billige Figur zieht neben den Feldmarschall, auf ein Feld neben dem Spion
+      if(PV.bait&&spyCell>=0&&(p.rank===SCOUT||p.rank===4)&&MARS.length&&spyNow&&spyNow.other<=0.15&&spyNow.mar<=0.3){
+        for(const m of MARS)if(m.known&&NB[m.i].includes(mv.to)&&NB[spyCell].includes(mv.to)&&!NB[m.i].includes(spyCell)){v+=90-lossV(p.rank);break;}}
       if(!p.moved&&p.rank>=7)v-=3+RV(p.rank)*0.05;
       if(mdist(mv.from,mv.to)>1&&!p.revealed)v-=2;
       // Pendeln vermeiden
