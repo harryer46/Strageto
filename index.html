@@ -36,6 +36,10 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;justify-content:s
 .cell.tgt::after{content:'';width:28%;height:28%;border-radius:50%;background:rgba(255,236,140,.85);position:absolute}
 .cell.tgtA{box-shadow:inset 0 0 0 3px #ff7a4a}
 .cell.last{box-shadow:inset 0 0 0 3px rgba(255,255,255,.6)}
+.cell.bluffX{box-shadow:inset 0 0 0 3px #f0c24a}.cell.bluffX::after{content:'🎭';position:absolute;top:-6px;right:-5px;font-size:15px;z-index:3;filter:drop-shadow(0 1px 1px #000)}
+.cell.bluffT{outline:2px dashed #f0c24a;outline-offset:-3px}
+.rpbluff{margin-top:6px;padding:6px 8px;border-left:3px solid #f0c24a;background:rgba(240,194,74,.12);border-radius:4px;font-size:13px}
+.lg{display:inline-flex;align-items:center;gap:4px;margin-right:8px;font-size:12px}.lg i{display:inline-block;width:18px;border-top:2px solid currentColor}.lg i.dl{border-top-style:dashed;border-color:#e0a83a}.lg i.bm{width:8px;height:8px;border:0;background:#f0c24a;transform:rotate(45deg)}
 .cell.touch .pc{transform:translateY(-4px) scale(1.06);box-shadow:0 6px 10px rgba(0,0,0,.45)}
 .pc{width:90%;height:90%;border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;position:relative;box-shadow:0 2px 0 rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .15s}
 .pc.b{background:linear-gradient(#4479cf,#234d8c)}
@@ -182,7 +186,7 @@ input[type=range]{flex:1;accent-color:var(--brass);min-height:32px}
       <div class="rpctl"><button id="rpFirst" title="Anfang">⏮</button><button id="rpPrev" title="Zug zurück (←)">◀</button><button id="rpPlay" class="main" title="Abspielen (Leertaste)">⏵ Abspielen</button><button id="rpNext" title="Zug vor (→)">▶</button><button id="rpLast" title="Ende">⏭</button></div>
       <div id="rpText" class="rptext">Startaufstellung</div>
       <div id="rpChart"></div>
-      <div class="row" style="justify-content:space-between"><label class="mut"><input type="checkbox" id="rpReveal" checked> Gegnerische Figuren aufgedeckt</label><button id="rpExit">Replay beenden</button></div>
+      <div class="row" style="justify-content:space-between"><label class="mut"><input type="checkbox" id="rpReveal" checked> Gegnerische Figuren aufgedeckt</label><button id="rpBluff">🎭 Nächster Bluff</button><button id="rpExit">Replay beenden</button></div>
     </div>
   </div>
   <div id="side">
@@ -278,8 +282,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.4.0';
+const VERSION='2.5.0';
 const CHANGELOG=/*CL*/[
+ ["2.5.0","2026-12-15","Bluffs im Replay sichtbar (🎭-Markierung, Erklärung, Ergebnis, Sprung zum nächsten Bluff). KI blufft häufiger und gezielt gegen aufgedeckte Figuren – nur wenn du noch eine verdeckte Figur von ihr fürchten musst. Heereswissen: Die KI zählt deine Restfiguren, tauscht gezielt ab, um danach die stärkste Figur zu haben, und drückt über die Flanke, auf der deine Großen nicht stehen. Vorteil (durchgezogen) und Siegchance (gestrichelt) in einem Graphen."],
  ["2.4.0","2026-12-15","Spion gegen Feldmarschall: KI erkennt deinen Feldmarschall, hält ihren Spion aus der Reichweite aller anderen Figuren, legt Spionfallen (Lauerfeld neben dem nächsten Schlagfeld), setzt gezielt billige Köder und blufft mit verdeckten Figuren, als wären sie der Spion. Der Spion flieht nie mehr vor dem Feldmarschall, sondern schlägt zu."],
  ["2.3.0","2026-12-15","KI blufft: abhängig davon, was sie über deine Figuren weiß und was du über ihre weißt – nur wenn ein Erfolg wahrscheinlich ist. Standhalten statt fliehen, Attrappen bleiben stehen, sie lernt über Partien hinweg, wie leicht du auf Bluffs hereinfällst. Am Spielende: Bluff-Bilanz."],
  ["2.2.0","2026-12-10","KI mit Spielplänen (Blitzangriff, Festung, Abnutzung, Täuschung): Der Plan bestimmt Aufstellung und Spielweise und wird je nach Spielverlauf gewechselt. Am Spielende siehst du, welchen Plan die KI wann verfolgt hat."],
@@ -511,18 +516,40 @@ function planLabel(p){return PLANS[p.key].name+(p.key==='blitz'||p.key==='taeusc
 function weakestFlank(st,side,exclude){const opp=other(side);let best=0,bv=1e9;
   for(let f=0;f<3;f++){if(f===exclude)continue;let n=0;for(let i=0;i<100;i++){const p=st.board[i];if(p&&p.side===opp&&FLANKC[f].includes(i%10))n++;}
     const v=n/FLANKC[f].length;if(v<bv){bv=v;best=f;}}return best;}
+// ================= HEERESWISSEN: was hat der Gegner noch, und wo steht seine Stärke? =================
+// Restbestand aus den öffentlich bekannten Verlusten (jeder Spieler kann mitzählen)
+function armyLeft(st,side){const o={};for(const r of RANKS)o[r]=INIT[r];for(const r of st.captured[side])o[r]--;return o;}
+// Überlegenheit: Figuren, denen der Gegner nichts Gleich- oder Höherrangiges mehr entgegensetzen kann
+function supremacy(A,Bk,spyB){let mxB=0;for(let r=10;r>=2;r--)if(Bk[r]>0){mxB=r;break;}
+  let v=0;for(let r=10;r>mxB;r--)if(A[r]>0)v+=A[r]*VAL[r]*(r===10&&spyB?0.5:1);return v;}
+function domScore(M,O){return supremacy(M,O,O[SPY]>0)-supremacy(O,M,M[SPY]>0);}
+// Bonus für einen Gleichstand-Tausch auf Rang r: Wer führt danach mit der stärksten Figur?
+function tradeBonusTable(st,side){const M=armyLeft(st,side),O=armyLeft(st,other(side)),base=domScore(M,O),T={};
+  for(let r=2;r<=10;r++){const k=Math.min(M[r],O[r]);if(k<1){T[r]=0;continue;}M[r]-=k;O[r]-=k;T[r]=(domScore(M,O)-base)*0.6/k;M[r]+=k;O[r]+=k;} // ganzen Rang austauschen, Bonus je Tausch
+  return{T,M,O,base};}
+// Stärke pro Flanke: erwartete hohe Ränge (7–10) des Gegners nach dem Wissen der KI
+function flankPower(st,bel,side){const opp=other(side),P=[0,0,0],K=[0,0,0];
+  for(let i=0;i<100;i++){const e=st.board[i];if(!e||e.side!==opp)continue;const d=bel.get(e.id);if(!d)continue;const f=i%10<4?0:i%10<6?1:2;
+    for(const[r,q]of d)if(r>=7&&r<=10){P[f]+=q*VAL[r];if(d.length===1)K[f]+=VAL[r];}}
+  return{P,K};}
+// Schwächste Flanke nach Stärke (nicht nach Figurenzahl); conf = wie eindeutig die Stärke einseitig steht
+function exploitFlank(st,bel,side){const{P}=flankPower(st,bel,side);
+  const pl=P[0]/4,pr=P[2]/4,tot=pl+pr;if(tot<30)return null;
+  const weak=pl<=pr?0:2,conf=Math.abs(pl-pr)/tot;return{flank:weak,conf,P};}
 function replan(ai,st,intr){
   const pl=ai.plan;if(!pl||st.moves-pl.since<30)return null;
   const side=ai.side,opp=other(side),wp=winProb(st,side);
+  const XF=ai._xf;const wf=ex=>(XF&&XF.conf>=0.35&&XF.flank!==ex)?XF.flank:weakestFlank(st,side,ex);
   const oppMarDead=st.captured[opp].includes(10),haveBig=st.board.some(x=>x&&x.side===side&&(x.rank===9||x.rank===10));
   let want=null,reason='',flank=pl.flank;
   if(intr>=2&&pl.key!=='festung'){want='festung';reason='Gegner dringt zur Fahne vor';}
-  else if(oppMarDead&&haveBig&&pl.key!=='blitz'){want='blitz';reason='gegnerischer Feldmarschall gefallen';flank=weakestFlank(st,side,-1);}
-  else if(wp<0.33&&pl.key!=='taeuschung'){want='taeuschung';reason='Rückstand – jetzt bluffen statt tauschen';flank=weakestFlank(st,side,-1);}
+  else if(oppMarDead&&haveBig&&pl.key!=='blitz'){want='blitz';reason='gegnerischer Feldmarschall gefallen';flank=wf(-1);}
+  else if(wp<0.33&&pl.key!=='taeuschung'){want='taeuschung';reason='Rückstand – jetzt bluffen statt tauschen';flank=wf(-1);}
   else if(wp>0.68&&pl.key!=='abnutzung'){want='abnutzung';reason='Vorsprung – vereinfachen und tauschen';}
-  else if(pl.key==='festung'&&intr===0&&st.moves-pl.since>40){want=wp>=0.5?'blitz':'abnutzung';reason='Fahne wieder sicher';flank=weakestFlank(st,side,-1);}
-  else if(pl.key==='blitz'&&st.noCap>=40&&st.moves-pl.since>=40){want='blitz';flank=weakestFlank(st,side,pl.flank);reason='Angriff festgefahren – Flankenwechsel';}
-  else if(pl.key!=='blitz'&&st.noCap>=60){want='blitz';flank=weakestFlank(st,side,-1);reason='zu lange kein Schlag – Patt aufbrechen';}
+  else if(pl.key==='festung'&&intr===0&&st.moves-pl.since>40){want=wp>=0.5?'blitz':'abnutzung';reason='Fahne wieder sicher';flank=wf(-1);}
+  else if(pl.key==='blitz'&&st.noCap>=40&&st.moves-pl.since>=40){want='blitz';flank=wf(pl.flank);reason='Angriff festgefahren – Flankenwechsel';}
+  else if(XF&&XF.conf>=0.5&&(pl.key==='blitz'||pl.key==='taeuschung')&&pl.flank!==XF.flank){want=pl.key;flank=XF.flank;reason=`deine Stärke steht ${XF.flank===0?'rechts':'links'} – Druck über die ${FLANKN[XF.flank]}`;}
+  else if(pl.key!=='blitz'&&st.noCap>=60){want='blitz';flank=wf(-1);reason='zu lange kein Schlag – Patt aufbrechen';}
   if(!want)return null;
   ai.plan={key:want,flank,since:st.moves,log:[...pl.log,{move:st.moves,key:want,flank,reason}]};
   return ai.plan;
@@ -530,7 +557,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -559,8 +586,8 @@ function beliefsV2(st,ai){
     let sum=0;for(const x of nd)sum+=x[1];bel.set(p.id,nd.map(([r,w])=>[r,w/sum]));});
   return bel;
 }
-function attackEV(pr,d,flagV,lossV){const L=lossV||VAL[pr];let ev=0,pw=0,pl=0;for(const[r,q]of d){const o=fight(pr,r);
-  if(r===F){ev+=q*flagV;pw+=q;}else if(o==='att'){ev+=q*VAL[r];pw+=q;}else if(o==='def'){ev-=q*L;pl+=q;}else{ev+=q*(VAL[r]-L);pl+=q;}}return{ev,pw,pl};}
+function attackEV(pr,d,flagV,lossV,tb){const L=lossV||VAL[pr],T=tb||0;let ev=0,pw=0,pl=0;for(const[r,q]of d){const o=fight(pr,r);
+  if(r===F){ev+=q*flagV;pw+=q;}else if(o==='att'){ev+=q*VAL[r];pw+=q;}else if(o==='def'){ev-=q*L;pl+=q;}else{ev+=q*(VAL[r]-L+T);pl+=q;}}return{ev,pw,pl};}
 // schlimmste Antwort des Gegners auf einen Stand (Board-Array), aus Sicht der KI
 function worstReply(board,bel,ai,revSet){
   const side=ai.side,opp=other(side);let worst=0;
@@ -651,9 +678,10 @@ function bluffContext(st,ai,bel){
   const bs=ai.bluffState;
   if(bs&&st.moves>bs.move){const xb=st.board.findIndex(p=>p&&p.id===bs.xid),eb=st.board.findIndex(p=>p&&p.id===bs.eid);
     const called=xb<0||(st.board[xb]&&st.board[xb].revealed);
-    if(called){ai.bluffTrust=Math.max(0.2,ai.bluffTrust*0.6);ai.bluffStats.called++;ai.bluffState=null;}
-    else if(eb<0||mdist(xb,eb)>=3){ai.bluffTrust=Math.min(1.6,ai.bluffTrust*1.15);ai.bluffStats.ok++;ai.bluffState=null;}
-    else if(st.moves-bs.move>8)ai.bluffState=null;}
+    const mark=r=>{if(!Array.isArray(st.rec))return;for(let k=st.rec.length-1;k>=0;k--){const x=st.rec[k];if(x.bluff&&x.bluff.xid===bs.xid&&!x.bluff.res){x.bluff.res=r;break;}}};
+    if(called){ai.bluffTrust=Math.max(0.2,ai.bluffTrust*0.6);ai.bluffStats.called++;mark('called');ai.bluffState=null;}
+    else if(eb<0||mdist(xb,eb)>=3){ai.bluffTrust=Math.min(1.6,ai.bluffTrust*1.15);ai.bluffStats.ok++;mark('ok');ai.bluffState=null;}
+    else if(st.moves-bs.move>8){mark('none');ai.bluffState=null;}}
   return{T,FT};
 }
 // Bonus für einen ruhigen Zug als Drohbluff (nur wenn alle Erfolgsbedingungen erfüllt sind)
@@ -666,7 +694,11 @@ function bluffBonus(st,ai,bel,ctx,mv,flagD,FL){
     if(!isMovable(er)||fight(p.rank,er)==='att')continue;            //    (schlägt unsere Figur ihn, ist es kein Bluff)
     // Menschliche Deutung: Wer selbstbewusst auf eine bekannte Figur zugeht, wirkt stärker als sie.
     // Leichtgläubigkeit c wird aus den Reaktionen des Gegners gelernt (bluffTrust).
+    // Glaubwürdig ist der Bluff nur, wenn der Gegner noch eine VERDECKTE Figur von uns fürchten muss, die ihn schlägt
+    if(PV.brev&&ctx.FT[er]<=0)continue;
     let c=Math.max(0.1,Math.min(0.85,0.55*ai.bluffTrust)),gP,fear;
+    // Aufgedeckte Figur: Er weiß, dass wir seinen Rang kennen – wer dann zielstrebig auf ihn zugeht, wirkt stark
+    if(PV.brev&&e.revealed)c=Math.min(0.9,c*(1+0.35*PV.brev)*(p.moved?1:0.85));
     if(er===10){ // Gegenbluff gegen den Feldmarschall: nur glaubwürdig, solange unser Spion lebt und unerkannt ist
       const spy=b.find(x=>x&&x.side===side&&x.rank===SPY);if(!spy||spy.revealed)continue;
       const cs=Math.min(0.75,(ctx.FT[10]*3+0.25)*ai.bluffTrust);gP=cs*(-VAL[10])+(1-cs)*ctx.T[10].mov;fear=cs;}
@@ -679,10 +711,13 @@ function bluffBonus(st,ai,bel,ctx,mv,flagD,FL){
     for(const m of NB[n]){const y=b[m];if(y&&y.side===side&&y!==p&&isMovable(y.rank)&&fight(er,y.rank)==='att'&&VAL[y.rank]>purpose){purpose=VAL[y.rank]*0.6;why='Figur retten';}}
     if(flagD&&flagD[n]<=4&&40>purpose){purpose=40;why='Fahne schützen';}
     if(FL&&FL.includes(n%10)&&12>purpose){purpose=12;why='Gasse öffnen';}
+    if(PV.brev&&e.revealed){const own=side==='r'?rowOf(n)<=4:rowOf(n)>=5;if(own&&18>purpose){purpose=18;why='Eindringling vertreiben';}
+      // er bedroht eine unserer bekannten, schwächeren Figuren in der Nähe (2 Felder)
+      for(const m of b.keys()){const y=b[m];if(!y||y.side!==side||y===p||!y.revealed||!isMovable(y.rank)||fight(er,y.rank)!=='att')continue;if(mdist(m,n)===2&&VAL[y.rank]*0.45>purpose){purpose=VAL[y.rank]*0.45;why='Figur decken';}}}
     if(purpose<=0||VAL[p.rank]>purpose*(PV.bcheap??0.8))continue;
     const succ=(1-pA)*Math.min(1,fear*1.3)*ai.bluffTrust;
     const net=purpose*succ-VAL[p.rank]*pA*(1-succ)*1.2;
-    if(net>(PV.bnet??8)&&(!best||net>best.net))best={net,eid:e.id,why};}
+    if(net>(PV.bnet??8)&&(!best||net>best.net))best={net,eid:e.id,why,er,xr:p.rank,ecell:n};}
   return best;
 }
 
@@ -720,6 +755,7 @@ function aiChooseV2(ai,st){
   const flagD=myFlag>=0?bfsFrom(st,myFlag,side):null;
   const intruders=myFlag>=0?opps.filter(i=>b[i].moved&&flagD[i]<=5):[];
   const h=st.hist[side];
+  const XF=PV.xflank?exploitFlank(st,bel,side):null;ai._xf=XF;const TBT=PV.army?tradeBonusTable(st,side).T:{};const tbOf=r=>(TBT[r]||0)*PV.army;
   const planChanged=!!replan(ai,st,intruders.length);
   const P=ai.plan?PLANS[ai.plan.key]:PLANS.abnutzung,FL=ai.plan?FLANKC[ai.plan.flank]:null,RV=r=>(REVEAL[r]||0)*P.reveal;
   const BC=PV.bluff?bluffContext(st,ai,bel):null;let bluffPick=new Map();
@@ -748,7 +784,7 @@ function aiChooseV2(ai,st){
   const sc=[];
   for(const mv of moves){
     const p=b[mv.from],q=b[mv.to];let v=0;
-    if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank));v+=ev;
+    if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank),tbOf(p.rank));v+=ev;
       let maxp=0;for(const x of d)maxp=Math.max(maxp,x[1]);
       if(!p.revealed&&maxp<0.99)v-=RV(p.rank)*(1-pw*0.5);
       v+=(4+10*s)*P.info*(1-maxp)*(VAL[p.rank]<=35?1:0.2)*(q.moved?1:0.35)*(p.rank===SCOUT?Math.min(1,nSc/4):1);
@@ -761,7 +797,7 @@ function aiChooseV2(ai,st){
       // Ziele: bester erwarteter Gewinn, der näher rückt (echte Wege)
       let goal=0;
       for(const i of opps){const dm=D[i],d0=dm[mv.from],d1=dm[mv.to];if(d1>=d0||d0>=99)continue;
-        const d=bel.get(b[i].id);let{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank));
+        const d=bel.get(b[i].id);let{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank),tbOf(p.rank));
         if(!p.revealed&&REVEAL[p.rank])ev-=RV(p.rank)*(1-pw*0.5);
         if(intruders.includes(i))ev+=60*pw*P.defend;
         if(late&&p.rank===MINER){const pf=(d.find(x=>x[0]===F)||[0,0])[1],pb=(d.find(x=>x[0]===B)||[0,0])[1];ev+=pf*800+pb*60;}
@@ -777,6 +813,10 @@ function aiChooseV2(ai,st){
       // Plan: Bluff – unbekannte kleine Figur geht selbstbewusst auf bekannte stärkere zu
       if(P.bluff>0.5&&!p.revealed&&p.rank>=3&&p.rank<=5){for(const i of opps){const d=bel.get(b[i].id);if(d.length!==1)continue;const r=d[0][0];
         if(isMovable(r)&&r>p.rank&&r<=8){const dd=mdist(mv.from,i)-mdist(mv.to,i);if(dd>0&&mdist(mv.to,i)>=2){v+=P.bluff*3*dd;break;}}}}
+      // Heereswissen: dort drücken, wo seine starken Figuren NICHT stehen
+      if(PV.xflank&&XF&&XF.conf>=0.3&&P.defend<1.5&&p.rank>=4&&p.rank!==SPY){const fc=FLANKC[XF.flank],inTo=fc.includes(mv.to%10),inFrom=fc.includes(mv.from%10);
+        const w=PV.xflank*2.2*XF.conf*(p.rank>=6?1.2:0.8);if(inTo&&dRow>0)v+=w;if(inTo&&!inFrom)v+=w*0.6;
+        const sf=XF.flank===0?FLANKC[2]:FLANKC[0];if(p.rank>=6&&sf.includes(mv.to%10)&&dRow>0&&!p.revealed)v-=w*0.5;}
       // Plan Festung: Verteidiger bleiben nahe der Fahne
       if(P.defend>1.5&&flagD&&p.rank>=6&&flagD[mv.from]<=3&&flagD[mv.to]>flagD[mv.from])v-=6*(P.defend-1);
       if(p.rank===SPY){
@@ -816,7 +856,7 @@ function aiChooseV2(ai,st){
       x.v+=(PV.searchW??1)*(la.get(x.mv)-Math.min(rootEV,WINV*0.2));}}
   const sig=(PV.noise||22)*Math.pow(1-s,1.6)+0.2;for(const x of sc)x.v+=gauss()*sig;
   sc.sort((a,c)=>c.v-a.v);
-  const bp=bluffPick.get(sc[0].mv);if(bp){ai.bluffStats.tries++;ai.bluffState={xid:b[sc[0].mv.from].id,eid:bp.eid,move:st.moves,why:bp.why};}
+  const bp=bluffPick.get(sc[0].mv);if(bp){ai.bluffStats.tries++;ai.bluffState={xid:b[sc[0].mv.from].id,eid:bp.eid,move:st.moves,why:bp.why,er:bp.er,xr:bp.xr};}
   return{mv:sc[0].mv,kind:'normal',close:sc.length>1&&sc[0].v-sc[1].v<4,alt:sc.length>1?sc[1].mv:null,planChanged,bluff:!!bp};
 }
 
@@ -943,7 +983,7 @@ const PRESETS=[
  {name:'Mittelbunker (Fahne Mitte)',code:'2526226252'+'74X3BB9347'+'86S3BB3768'+'254BFB3452'},
  {name:'Bluff-Ecke (Fahne rechts, Köder links)',code:'26325262B2'+'5927SX4786'+'B4B328537B'+'436253B4BF'},
  {name:'Blitzangriff (starke Front)',code:'9262X26B72'+'5384S74352'+'6B2382B746'+'BFB53243B5'}];
-globalThis.__engine={aiSetupPlan,perceivedTable,fearTable,PLANS,planLabel,genSetupPro,setupScore,aiSetupFor,aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
+globalThis.__engine={tradeBonusTable,domScore,armyLeft,exploitFlank,aiSetupPlan,perceivedTable,fearTable,PLANS,planLabel,genSetupPro,setupScore,aiSetupFor,aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
 
 // ================= UI =================
 if(typeof document!=='undefined'){
@@ -990,6 +1030,7 @@ function render(){
     else{const p=hide.has(i)?null:st.board[i];if(p)inner=pieceHTML(p,visible(p));
       if(i===sel)cls+=' sel';if(targets.includes(i))cls+=st.board[i]?' tgtA':' tgt';
       if(lastMove&&(i===lastMove.from||i===lastMove.to))cls+=' last';
+      if(mode==='replay'&&rp&&rp.frames[rp.k]&&rp.frames[rp.k].bluff){const fb=rp.frames[rp.k].bluff;if(i===fb.cell)cls+=' bluffX';if(i===fb.ecell)cls+=' bluffT';}
       if(kind==='tut'&&tutHi.includes(i))cls+=' hint';}
     h+=`<div class="${cls}" data-i="${i}" data-v="${v}">${inner}</div>`;}
   $('board').innerHTML=h;
@@ -1141,28 +1182,31 @@ let chartMode='adv';
 const chartSrc=()=>rp?rp.final:st;
 function advChartHTML(arr,cursor){
   if(!Array.isArray(arr)||arr.length<2)return'';
-  const S=chartSrc(),wp=S&&Array.isArray(S.wp)&&S.wp.length===arr.length?S.wp:null,useWp=chartMode==='wp'&&wp;
-  const vals=useWp?wp.map(p=>(p-0.5)*200):arr;
-  const n=vals.length,W=320,H=130,M=useWp?100:Math.max(60,...vals.map(v=>Math.abs(v))),mid=H/2;
-  const x=i=>(i/(n-1)*W).toFixed(1),y=v=>(mid-v/M*(mid-6)).toFixed(1);
-  const pts=vals.map((v,i)=>x(i)+','+y(v)).join(' ');
+  const S=chartSrc(),wp=S&&Array.isArray(S.wp)&&S.wp.length===arr.length?S.wp:null;
+  const n=arr.length,W=320,H=130,M=Math.max(60,...arr.map(v=>Math.abs(v))),mid=H/2;
+  const x=i=>(i/(n-1)*W).toFixed(1),y=v=>(mid-v/M*(mid-6)).toFixed(1),yw=p=>(mid-(p-0.5)*2*(mid-6)).toFixed(1);
+  const pts=arr.map((v,i)=>x(i)+','+y(v)).join(' ');
+  const wpts=wp?wp.map((p,i)=>x(i)+','+yw(p)).join(' '):'';
   const area=`M0,${mid} L${pts.split(' ').join(' L')} L${W},${mid} Z`;
-  let hi=0,hiI=0,lo=0,loI=0;vals.forEach((v,i)=>{if(v>hi){hi=v;hiI=i;}if(v<lo){lo=v;loI=i;}});
-  const id='c'+Math.floor(rnd()*1e9),end=arr[n-1];
-  const pc=v=>Math.round(v/2+50)+' %';
-  const stat=useWp?[`Höchste Siegchance: <b>${pc(hi)}</b> (Zug ${hiI})`,`Niedrigste: <b>${pc(lo)}</b> (Zug ${loI})`].join(' · ')
-    :[hi>0?`Größter Vorsprung: <b>Du +${fmtAdv(hi)}</b> (Zug ${hiI})`:'',lo<0?`Größter Rückstand: <b>Gegner +${fmtAdv(lo)}</b> (Zug ${loI})`:''].filter(Boolean).join(' · ')||'Die ganze Partie über ausgeglichen.';
-  const endTxt=useWp?'Ende: '+Math.round(wp[n-1]*100)+' %':'Ende: '+(Math.abs(end)<5?'ausgeglichen':(end>0?'Du +':'Gegner +')+fmtAdv(end));
-  const tog=wp?`<span class="acmode"><button data-m="adv" class="${useWp?'':'on'}">Vorteil</button><button data-m="wp" class="${useWp?'on':''}">Siegchance</button></span>`:'';
-  return`<div class="advchart"><div class="ach"><span>${useWp?'Siegchance':'Vorteil'} im Spielverlauf</span>${tog}<span class="mut">${endTxt}</span></div>
-  <div class="acw" data-n="${n}">${cursor!=null?`<i class="acur fix" style="left:${(cursor/(n-1)*100).toFixed(2)}%"></i>`:''}<span class="acl t">${useWp?'Du gewinnst':'Du'}</span><span class="acl b">${useWp?'Gegner gewinnt':'Gegner'}</span>
-  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${useWp?'Siegchance':'Vorteil'} über ${n-1} Züge">
+  let hi=0,hiI=0,lo=0,loI=0;arr.forEach((v,i)=>{if(v>hi){hi=v;hiI=i;}if(v<lo){lo=v;loI=i;}});
+  let wh=0.5,whI=0,wl=0.5,wlI=0;if(wp)wp.forEach((p,i)=>{if(p>wh){wh=p;whI=i;}if(p<wl){wl=p;wlI=i;}});
+  const id='c'+Math.floor(rnd()*1e9),end=arr[n-1],pc=p=>Math.round(p*100)+' %';
+  const bl=[];if(S&&Array.isArray(S.rec))S.rec.forEach((m,k)=>{if(m&&m.bluff&&k+1<n)bl.push(k+1);});
+  const stat=[hi>0?`Größter Vorsprung: <b>Du +${fmtAdv(hi)}</b> (Zug ${hiI})`:'',lo<0?`Größter Rückstand: <b>Gegner +${fmtAdv(lo)}</b> (Zug ${loI})`:'',
+    wp?`Siegchance zwischen <b>${pc(wl)}</b> (Zug ${wlI}) und <b>${pc(wh)}</b> (Zug ${whI})`:'',bl.length?`KI-Bluffs: <b>${bl.length}</b>`:''].filter(Boolean).join(' · ')||'Die ganze Partie über ausgeglichen.';
+  const endTxt='Ende: '+(Math.abs(end)<5?'ausgeglichen':(end>0?'Du +':'Gegner +')+fmtAdv(end))+(wp?' · '+pc(wp[n-1]):'');
+  const leg=`<span class="lg"><i></i>Vorteil</span>${wp?'<span class="lg"><i class="dl"></i>Siegchance</span>':''}${bl.length?'<span class="lg"><i class="bm"></i>Bluff</span>':''}`;
+  return`<div class="advchart"><div class="ach"><span>Spielverlauf</span><span>${leg}</span><span class="mut">${endTxt}</span></div>
+  <div class="acw" data-n="${n}">${cursor!=null?`<i class="acur fix" style="left:${(cursor/(n-1)*100).toFixed(2)}%"></i>`:''}<span class="acl t">Du</span><span class="acl b">Gegner</span>
+  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Vorteil und Siegchance über ${n-1} Züge">
    <defs><clipPath id="${id}u"><rect x="0" y="0" width="${W}" height="${mid}"/></clipPath><clipPath id="${id}d"><rect x="0" y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>
    <rect x="0" y="0" width="${W}" height="${mid}" fill="rgba(52,101,186,.08)"/><rect x="0" y="${mid}" width="${W}" height="${mid}" fill="rgba(190,60,60,.08)"/>
-   <path d="${area}" fill="#3d6fc4" fill-opacity=".55" clip-path="url(#${id}u)"/><path d="${area}" fill="#c24444" fill-opacity=".55" clip-path="url(#${id}d)"/>
-   <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
-   <polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-  </svg></div><div class="acx mut"><span>Zug 0</span><span>${useWp?'50 % = offen':''}</span><span>Zug ${n-1}</span></div><div class="acs">${stat}</div><div class="achint">${replayOK()?'Tippe in den Graphen, um diesen Zug im Replay anzusehen.':'Fahre über den Graphen für Werte pro Zug.'}</div></div>`;
+   <path d="${area}" fill="#3d6fc4" fill-opacity=".45" clip-path="url(#${id}u)"/><path d="${area}" fill="#c24444" fill-opacity=".45" clip-path="url(#${id}d)"/>
+   <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="currentColor" stroke-opacity=".35" stroke-width="1" vector-effect="non-scaling-stroke"/>
+   ${bl.map(i=>`<line x1="${x(i)}" y1="0" x2="${x(i)}" y2="${H}" stroke="#f0c24a" stroke-opacity=".55" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`).join('')}
+   <polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+   ${wp?`<polyline points="${wpts}" fill="none" stroke="#e0a83a" stroke-width="1.8" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`:''}
+  </svg></div><div class="acx mut"><span>Zug 0</span><span>Mittellinie = ausgeglichen / 50 %</span><span>Zug ${n-1}</span></div><div class="acs">${stat}</div><div class="achint">${replayOK()?'Tippe in den Graphen, um diesen Zug im Replay anzusehen.':'Fahre über den Graphen für Werte pro Zug.'}</div></div>`;
 }
 function rerenderCharts(){
   const S=chartSrc();if(!S)return;
@@ -1190,7 +1234,8 @@ function buildFrames(S){
     const res=applyMove(w,mv);w.over=false;
     const r2={from:mv.from,to:mv.to,side:res.side,piece:pc,target:tg,outcome:res.outcome};
     const text=tg?fightText(r2):`${who(pc.side)} ${rk(pc.rank)} zieht${mdist(mv.from,mv.to)>1?' weit':''}.`;
-    frames.push({...snap(),text,last:{from:mv.from,to:mv.to},res:r2});
+    let bl=null;if(mv.bluff){const ec=w.board.findIndex(x=>x&&x.id===mv.bluff.eid);bl={...mv.bluff,cell:mv.to,ecell:ec};}
+    frames.push({...snap(),text,last:{from:mv.from,to:mv.to},res:r2,bluff:bl});
   }
   return frames;
 }
@@ -1202,7 +1247,9 @@ function rpApply(k){
 function rpUI(){
   const n=rp.frames.length-1,k=rp.k;
   $('rpStep').textContent=`Zug ${k} / ${n}`;$('rpSlider').max=n;$('rpSlider').value=k;
-  $('rpText').textContent=(k?`${k}. `:'')+rp.frames[k].text;
+  const fb=rp.frames[k].bluff,RES={ok:'gewirkt – du bist ausgewichen',called:'durchschaut – du hast angegriffen',none:'ohne Wirkung'};
+  $('rpText').innerHTML=esc((k?`${k}. `:'')+rp.frames[k].text)+(fb?`<div class="rpbluff">🎭 <b>Bluff der KI:</b> ${esc(rk(fb.xr))} geht verdeckt auf deinen ${esc(rk(fb.er))} zu, obwohl er ihn nicht schlagen kann. Ziel: ${esc(fb.why)}. Ergebnis: <b>${RES[fb.res]||'offen'}</b>.</div>`:'');
+  const nb=rp.frames.filter(f=>f.bluff).length;$('rpBluff').textContent=`🎭 Nächster Bluff (${nb})`;$('rpBluff').disabled=!nb;
   $('rpChart').innerHTML=advChartHTML(rp.final.adv,k);
   $('rpPlay').textContent=rp.playing?'⏸ Pause':'⏵ Abspielen';
   $('rpPrev').disabled=$('rpFirst').disabled=k===0;$('rpNext').disabled=$('rpLast').disabled=k===n;
@@ -1241,6 +1288,7 @@ $('rpPlay').onclick=()=>{if(!rp)return;if(rp.playing){rpStop();rpUI();return;}if
 $('rpSlider').oninput=()=>rp&&rpJump(+$('rpSlider').value);
 $('rpReveal').onchange=()=>{if(rp)render();};
 $('rpExit').onclick=exitReplay;
+$('rpBluff').onclick=()=>{if(!rp)return;const n=rp.frames.length;for(let d=1;d<=n;d++){const k=(rp.k+d)%n;if(rp.frames[k].bluff){rpJump(k);return;}}};
 document.addEventListener('keydown',e=>{if(mode!=='replay'||!rp||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&e.target.type!=='range')return;
   if(e.key==='ArrowRight'){e.preventDefault();$('rpNext').click();}else if(e.key==='ArrowLeft'){e.preventDefault();$('rpPrev').click();}
   else if(e.key===' '){e.preventDefault();$('rpPlay').click();}else if(e.key==='Escape')exitReplay();});
@@ -1256,7 +1304,8 @@ document.addEventListener('pointermove',e=>{
   if(!tip){tip=document.createElement('span');tip.className='atip';w.appendChild(tip);}
   const pct=i/(n-1)*100;cur.style.left=pct+'%';tip.style.left=Math.max(14,Math.min(86,pct))+'%';
   const S=chartSrc(),wv=S&&Array.isArray(S.wp)?S.wp[i]:null;
-  tip.textContent=`Zug ${i} · ${Math.abs(v)<5?'ausgeglichen':(v>0?'Du +':'Gegner +')+fmtAdv(v)}`+(wv!=null?` · Siegchance ${Math.round(wv*100)} %`:'');
+  const isB=S&&Array.isArray(S.rec)&&S.rec[i-1]&&S.rec[i-1].bluff;
+  tip.textContent=`Zug ${i} · ${Math.abs(v)<5?'ausgeglichen':(v>0?'Du +':'Gegner +')+fmtAdv(v)}`+(wv!=null?` · Siegchance ${Math.round(wv*100)} %`:'')+(isB?' · 🎭 Bluff':'');
 });
 document.addEventListener('pointerleave',()=>document.querySelectorAll('.acw .acur:not(.fix),.acw .atip').forEach(x=>x.remove()));
 document.addEventListener('click',e=>{const w=e.target.closest&&e.target.closest('.acw');if(!w||!replayOK())return;
@@ -1343,6 +1392,7 @@ async function aiTurn(){
   if(c.alt&&!ai.v2&&ai.eff<70&&rnd()<0.12){await sleep(t*0.5);const el=$('board').children[vIdx(c.alt.from)];if(el)el.classList.add('touch');await sleep(500);if(el)el.classList.remove('touch');t*=0.5;}
   await sleep(t);
   await doMove(c.mv);
+  if(c.bluff&&ai.bluffState&&Array.isArray(st.rec)&&st.rec.length){const z=ai.bluffState;st.rec[st.rec.length-1].bluff={xid:z.xid,eid:z.eid,why:z.why,er:z.er,xr:z.xr,res:null};}
   if(st.over)endGame();
 }
 async function playerMoveAI(mv){busy=true;await doMove(mv);if(st.over)endGame();else await aiTurn();busy=false;if(mode==='play'&&!st.over){autosave();setStatus('Du bist am Zug.');}}
