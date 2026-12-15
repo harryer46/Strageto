@@ -282,8 +282,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.6.0';
+const VERSION='2.7.0';
 const CHANGELOG=/*CL*/[
+ ["2.7.0","2026-12-15","KI schützt ihre Fahne vor offenen Aufklärer-Linien und Nachbarn (auch vor unbewegten Aufklärern). Neue Bluff-Art: Köder-Bluff mit Rückendeckung – wer den Bluff durchschaut und angreift, wird von einer verdeckten stärkeren Figur daneben geschlagen."],
  ["2.6.0","2026-12-15","KI liest Annäherungen: Wer gezielt auf eine ihrer bekannten Figuren zugeht, gilt als stärker – wer auf ihren Feldmarschall zuschleicht, als möglicher Spion. Sie lernt über mehrere Partien, wie oft du dabei bluffst. Köder vor bekannten Figuren werden auch erkannt, wenn die angebotene Figur verdeckt ist."],
  ["2.5.2","2026-12-15","KI erkennt Köder: Bietet ihr Gegner eine bekannte, schwächere Figur an und zieht gleichzeitig eine frische Figur daneben, rechnet sie mit einer starken Wache und schlägt nicht blind zu."],
  ["2.5.1","2026-12-15","Standard-Schwierigkeit Stufe 50; Stufen 1–50 sind frei, jeder Sieg schaltet 10 Stufen weiter frei."],
@@ -574,7 +575,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -606,6 +607,13 @@ function beliefsV2(st,ai){
 function attackEV(pr,d,flagV,lossV,tb){const L=lossV||VAL[pr],T=tb||0;let ev=0,pw=0,pl=0;for(const[r,q]of d){const o=fight(pr,r);
   if(r===F){ev+=q*flagV;pw+=q;}else if(o==='att'){ev+=q*VAL[r];pw+=q;}else if(o==='def'){ev-=q*L;pl+=q;}else{ev+=q*(VAL[r]-L+T);pl+=q;}}return{ev,pw,pl};}
 // schlimmste Antwort des Gegners auf einen Stand (Board-Array), aus Sicht der KI
+// Fahnengefahr: Kann eine gegnerische Figur unsere Fahne im NÄCHSTEN Zug schlagen? (Nachbarn + offene Aufklärer-Linien, ohne Mindestschwelle)
+function flagDanger(board,bel,side){let f=-1;for(let i=0;i<100;i++){const x=board[i];if(x&&x.side===side&&x.rank===F){f=i;break;}}if(f<0)return 0;
+  let safe=1;
+  for(const n of NB[f]){const e=board[n];if(!e||e.side===side)continue;const d=bel.get(e.id);if(!d)continue;let pm=0;for(const[r,q]of d)if(isMovable(r))pm+=q;safe*=1-pm*0.6;}
+  for(const[dr,dc]of DIRS){let r=rowOf(f)+dr,c=f%10+dc,k=0;while(r>=0&&r<10&&c>=0&&c<10){const j=r*10+c;if(LAKE.has(j))break;const e=board[j];
+      if(e){if(k>0&&e.side!==side){const d=bel.get(e.id);const ps=d?(d.find(x=>x[0]===SCOUT)||[0,0])[1]:0;safe*=1-Math.min(1,ps*PV.flane);}break;}r+=dr;c+=dc;k++;}}
+  return(1-safe)*VAL[F];}
 function worstReply(board,bel,ai,revSet){
   const side=ai.side,opp=other(side);let worst=0;
   const rev=x=>x.revealed||revSet.has(x.id);
@@ -721,7 +729,10 @@ function bluffBonus(st,ai,bel,ctx,mv,flagD,FL){
       const cs=Math.min(0.75,(ctx.FT[10]*3+0.25)*ai.bluffTrust);gP=cs*(-VAL[10])+(1-cs)*ctx.T[10].mov;fear=cs;}
     else{gP=c*(-VAL[er])+(1-c)*ctx.T[er].mov;fear=c+(1-c)*ctx.FT[er];}
     const pA=sigm(gP/12);
-    if(pA>(PV.bpa??0.3)||fear<(PV.bfear??0.6))continue;
+    // Köder-Bluff mit Rückendeckung: Eine VERDECKTE eigene Figur neben dem Bluff-Feld schlägt ihn, falls er „durchschaut“ und angreift.
+    let back=0;if(PV.bbait)for(const m of NB[mv.to]){const z=b[m];if(z&&z.side===side&&z!==p&&!z.revealed&&isMovable(z.rank)&&fight(z.rank,er)==='att'){back=Math.max(back,VAL[er]*0.85);}}
+    const baitGain=back*PV.bbait;
+    if(!(baitGain>VAL[p.rank])&&(pA>(PV.bpa??0.3)||fear<(PV.bfear??0.6)))continue;
     let esc=0;for(const m of NB[n]){if(!b[m]&&m!==mv.to)esc++;}       // 4) er muss ausweichen können
     if(!esc)continue;
     let purpose=0,why='';                                             // 5) Lohnt sich der Bluff überhaupt?
@@ -731,9 +742,11 @@ function bluffBonus(st,ai,bel,ctx,mv,flagD,FL){
     if(PV.brev&&e.revealed){const own=side==='r'?rowOf(n)<=4:rowOf(n)>=5;if(own&&18>purpose){purpose=18;why='Eindringling vertreiben';}
       // er bedroht eine unserer bekannten, schwächeren Figuren in der Nähe (2 Felder)
       for(const m of b.keys()){const y=b[m];if(!y||y.side!==side||y===p||!y.revealed||!isMovable(y.rank)||fight(er,y.rank)!=='att')continue;if(mdist(m,n)===2&&VAL[y.rank]*0.45>purpose){purpose=VAL[y.rank]*0.45;why='Figur decken';}}}
-    if(purpose<=0||VAL[p.rank]>purpose*(PV.bcheap??0.8))continue;
+    if(baitGain>VAL[p.rank]&&!why){why='Falle mit Rückendeckung';}
+    if(baitGain<=VAL[p.rank]&&(purpose<=0||VAL[p.rank]>purpose*(PV.bcheap??0.8)))continue;
     const succ=(1-pA)*Math.min(1,fear*1.3)*ai.bluffTrust;
-    const net=purpose*succ-VAL[p.rank]*pA*(1-succ)*1.2;
+    const net=purpose*succ-(VAL[p.rank]-baitGain)*pA*(1-succ)*(baitGain>0?1:1.2);
+    if(baitGain>VAL[p.rank]&&why!=='Falle mit Rückendeckung')why+=' (mit Rückendeckung)';
     if(net>(PV.bnet??8)&&(!best||net>best.net))best={net,eid:e.id,why,er,xr:p.rank,ecell:n};}
   return best;
 }
@@ -814,8 +827,11 @@ function aiChooseV2(ai,st){
   if(PV.mission&&(!mis||(bestM&&bestM.pr>1.6*(mis.val/(1+D[mis.ti][mis.pi])))))mis=bestM?{...bestM,until:st.moves+40}:null;
   ai.mission=mis?{pid:mis.pid,tid:mis.tid,until:mis.until}:null;
   const sc=[];
+  const FD0=PV.fdang?flagDanger(b,bel,side):0;
   for(const mv of moves){
     const p=b[mv.from],q=b[mv.to];let v=0;
+    if(PV.fdang){const nb=b.slice();nb[mv.from]=null;if(!q)nb[mv.to]=p;else{const{pw}=attackEV(p.rank,bel.get(q.id),flagV);if(pw>=0.5)nb[mv.to]=p;}
+      v-=PV.fdang*(flagDanger(nb,bel,side)-FD0);}
     if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank),tbOf(p.rank));v+=ev;
       let maxp=0;for(const x of d)maxp=Math.max(maxp,x[1]);
       if(!p.revealed&&maxp<0.99)v-=RV(p.rank)*(1-pw*0.5);
