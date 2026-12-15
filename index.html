@@ -282,8 +282,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.5.1';
+const VERSION='2.5.2';
 const CHANGELOG=/*CL*/[
+ ["2.5.2","2026-12-15","KI erkennt Köder: Bietet ihr Gegner eine bekannte, schwächere Figur an und zieht gleichzeitig eine frische Figur daneben, rechnet sie mit einer starken Wache und schlägt nicht blind zu."],
  ["2.5.1","2026-12-15","Standard-Schwierigkeit Stufe 50; Stufen 1–50 sind frei, jeder Sieg schaltet 10 Stufen weiter frei."],
  ["2.5.0","2026-12-15","Bluffs im Replay sichtbar (🎭-Markierung, Erklärung, Ergebnis, Sprung zum nächsten Bluff). KI blufft häufiger und gezielt gegen aufgedeckte Figuren – nur wenn du noch eine verdeckte Figur von ihr fürchten musst. Heereswissen: Die KI zählt deine Restfiguren, tauscht gezielt ab, um danach die stärkste Figur zu haben, und drückt über die Flanke, auf der deine Großen nicht stehen. Vorteil (durchgezogen) und Siegchance (gestrichelt) in einem Graphen."],
  ["2.4.0","2026-12-15","Spion gegen Feldmarschall: KI erkennt deinen Feldmarschall, hält ihren Spion aus der Reichweite aller anderen Figuren, legt Spionfallen (Lauerfeld neben dem nächsten Schlagfeld), setzt gezielt billige Köder und blufft mit verdeckten Figuren, als wären sie der Spion. Der Spion flieht nie mehr vor dem Feldmarschall, sondern schlägt zu."],
@@ -558,7 +559,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -741,6 +742,21 @@ function ambushCells(b,side,mars){const A=new Map();
       for(const a of NB[t]){if(a===m.i||NB[m.i].includes(a))continue;if(b[a]&&!(b[a].side===side&&b[a].rank===SPY))continue;A.set(a,Math.max(A.get(a)||0,lure*m.p));}}}
   return A;}
 
+// ================= KÖDER ERKENNEN =================
+// Bietet der Gegner eine bekannte, schwächere Figur an und zieht er gleichzeitig eine frische Figur daneben,
+// dann ist das wahrscheinlich eine Falle: die „Wache“ schlägt wohl unsere schlagende Figur.
+function trapBel(st,ai,bel,mv,p){
+  const b=st.board,side=ai.side,opp=other(side),q=b[mv.to],H=st.hist[opp].slice(-3);if(!q||!H.length)return null;
+  const dq=bel.get(q.id);const known=dq&&dq.length===1&&fight(p.rank,dq[0][0])==='att';
+  // „angeboten“: die Zielfigur ist bekannt, schwächer und hat sich zuletzt selbst in unsere Reichweite gestellt
+  const offered=known&&H.some(h=>h.id===q.id&&mdist(h.to,mv.from)===1)?1:0;
+  let out=null;
+  for(const n of NB[mv.to]){const e=b[n];if(!e||e.side!==opp||e===q)continue;const d=bel.get(e.id);if(!d||d.length===1)continue;
+    const appr=H.some(h=>h.id===e.id&&h.to===n&&mdist(h.from,mv.to)>mdist(h.to,mv.to))?1:0;
+    const sus=(0.6*appr+0.4*offered*(e.moved?1:0.5)+(appr&&offered?0.3:0))*PV.trap*(ai.trapTrust??1);if(sus<=0.05)continue;
+    let sum=0;const nd=d.map(([r,w])=>{const k=isMovable(r)&&fight(r,p.rank)==='att'?1+5*sus:1;sum+=w*k;return[r,w*k];});
+    if(!out)out=new Map(bel);out.set(e.id,nd.map(([r,w])=>[r,w/sum]));}
+  return out;}
 function aiChooseV2(ai,st){
   const s=ai.v2,side=ai.side,opp=other(side),b=st.board;
   const moves=legalMoves(st,side);if(!moves.length)return null;
@@ -849,7 +865,8 @@ function aiChooseV2(ai,st){
     const nb=b.slice(),rs=new Set();
     if(q){const{pw}=attackEV(p.rank,bel.get(q.id),flagV);if(pw>=0.5){nb[mv.to]=p;nb[mv.from]=null;rs.add(p.id);}else{nb[mv.from]=null;}}
     else{nb[mv.to]=p;nb[mv.from]=null;if(mdist(mv.from,mv.to)>1)rs.add(p.id);}
-    const w=worstReply(nb,bel,ai,rs);x.v-=(0.55+0.35*s)*(w-baseWorst)*PV.replyW;}
+    const tb=q&&PV.trap?trapBel(st,ai,bel,mv,p):null;
+    const w=worstReply(nb,tb||bel,ai,rs);x.v-=(0.55+0.35*s)*(w-baseWorst)*PV.replyW;}
   // Vorausdenken über mehrere mögliche Welten (ersetzt die reine Schlimmste-Antwort-Schätzung)
   if(PV.search!==0){sc.sort((a,c)=>c.v-a.v);const KK=Math.min(sc.length,Math.round((5+7*s)*(PV.kmul??1))),SS=Math.round((4+10*s)*(PV.smul??1));
     const cand=sc.slice(0,KK).map(x=>x.mv),la=lookahead(st,ai,bel,cand,SS,flagV);
