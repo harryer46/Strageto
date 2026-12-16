@@ -289,8 +289,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.13.0';
+const VERSION='2.13.1';
 const CHANGELOG=/*CL*/[
+ ["2.13.1","2026-12-16","Spion greift nur noch einen so gut wie sicheren Feldmarschall an (ab 85 %) und ist für die KI viel wertvoller, solange dein Feldmarschall lebt – bei Verdacht testet sie erst mit einer billigen Figur. Aufklärer machen keine ziellosen weiten Züge mehr (verriet sie sofort); weit nur noch als Angriff oder um eine Angriffslinie zu öffnen."],
  ["2.13.0","2026-12-16","Spielweise nach menschlichem Vorbild: 4er vorne als Enttarner, Mineure hinten und erst im Endspiel aktiv, Aufklärer für Vorstöße erst, wenn die gegnerische Front aufgelockert ist, beide 8er auf verschiedene Hälften verteilt, 10er und 9er decken je eine Hälfte des Brettes, Spion bleibt beim 9er."],
  ["2.12.0","2026-12-16","Abgeglichen mit deinen echten Partien: Operationen ruhen, solange eine bedrohte Figur fliehen sollte; Bluffs passen sich stärker daran an, wie oft du sie durchschaust (selbst verschuldete Figurenverluste deutlich weniger). KI lernt deine Fahnen- und Bombenplätze über Partien hinweg. Schlagketten (Rückschlag + Rückeroberung), Eröffnungsabläufe je Plan, eine Fahnenwache und systematisches Abklopfen unbewegter Figuren im Endspiel."],
  ["2.11.0","2026-12-16","Planvolle Voraussicht: Die KI führt Operationen über mehrere Züge – Jagd auf deine bekannten Figuren (eigene Figuren im Weg werden zuerst beiseitegezogen), Abfangen von Angreifern auf ihre Fahne und Befreien eingemauerter Großfiguren. Prüft jede Operation jeden Zug neu und bricht ab, wenn das Ziel flieht oder es zu gefährlich wird. Operationen stehen im Endbildschirm."],
@@ -604,7 +605,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({probe4:0,minerBack:1,split:1,learnSetup:1,guard:0.5,opening:1,endgame:1,chain:1,ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({spyGate:0.85,probe4:0,minerBack:1,split:1,learnSetup:1,guard:0.5,opening:1,endgame:1,chain:1,ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -937,8 +938,8 @@ function aiChooseV2core(ai,st){
     if(p.side===opp){opps.push(i);let q=0;for(const[r,w]of bel.get(p.id))if(isMovable(r))q+=w;oppMovE+=q;}}
   const late=oppMovE<=6||st.moves>500;
   let nSc=0,nMi=0;for(const x of b)if(x&&x.side===side){if(x.rank===SCOUT)nSc++;if(x.rank===MINER)nMi++;}
-  const oppBombs=6-st.captured[other(side)].filter(r=>r===B).length;
-  const lossV=r=>r===SCOUT?VAL[r]*(1+(8-nSc)/2.5):r===MINER?VAL[r]*(1+(5-nMi)/2)*(PV.minerKeep?1+PV.minerKeep*oppBombs/6:1):VAL[r];
+  const oppBombs=6-st.captured[other(side)].filter(r=>r===B).length,opp10=!st.captured[other(side)].includes(10);
+  const lossV=r=>r===SPY&&opp10&&PV.spyGate?VAL[r]*2.2:r===SCOUT?VAL[r]*(1+(8-nSc)/2.5):r===MINER?VAL[r]*(1+(5-nMi)/2)*(PV.minerKeep?1+PV.minerKeep*oppBombs/6:1):VAL[r];
   const flagV=(late?1500:900)*PV.flagV;
   const D={};for(const i of opps)D[i]=bfsFrom(st,i,side);
   const flagD=myFlag>=0?bfsFrom(st,myFlag,side):null;
@@ -987,6 +988,11 @@ function aiChooseV2core(ai,st){
       v-=PV.fdang*(flagDanger(nb,bel,side)-FD0);if(PV.frace)v-=PV.frace*(flagRace(nb,bel,side)-FR0);
       if(PV.mob&&!q)v+=mobW*(mobOf(nb)-MOB0);}
     if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank),tbOf(p.rank));v+=ev+pw*(RBm.get(mv.to)||0);
+      // Spion nur auf einen so gut wie sicheren Feldmarschall
+      if(PV.spyGate&&p.rank===SPY&&d){let p10=0;for(const[r,w]of d)if(r===10)p10+=w;if(p10<PV.spyGate)v-=400*(1-p10);}
+      // Verdacht auf Feldmarschall und unser Spion in der Nähe: erst mit billiger Figur testen
+      if(PV.spyGate&&p.rank>=2&&p.rank<=4&&d&&d.length>1){let p10=0;for(const[r,w]of d)if(r===10)p10+=w;
+        if(p10>0.25){for(let j=0;j<100;j++){const y=b[j];if(y&&y.side===side&&y.rank===SPY&&!y.revealed&&mdist(j,mv.to)<=2){v+=p10*60;break;}}}}
       // 4er als Enttarner: bewegte unbekannte Figur anstoßen, die nach einer hohen aussieht
       if(PV.probe4&&p.rank===4&&q.moved&&!q.revealed&&d&&d.length>1){let ph=0;for(const[r,w]of d)if(r>=7&&r<=10)ph+=w;v+=PV.probe4*ph*30;}
       let maxp=0;for(const x of d)maxp=Math.max(maxp,x[1]);
@@ -1023,8 +1029,11 @@ function aiChooseV2core(ai,st){
       if(PV.split&&(p.rank===10||p.rank===9)&&P!==PLANS.blitz){const o=p.rank===10?9:10;let oi=-1;for(let j=0;j<100;j++){const y=b[j];if(y&&y.side===side&&y.rank===o){oi=j;break;}}
         if(oi>=0){const same=c=>(c%10<5)===(oi%10<5);if(same(mv.to)&&!same(mv.from))v-=PV.split*4;if(!same(mv.to)&&same(mv.from))v+=PV.split*3;}}
       // Aufklärer: Tempo nutzen – nicht ein Feld kriechen, wenn die Linie frei ist
-      if(PV.scoutLong&&p.rank===SCOUT&&dRow>0){const len=mdist(mv.from,mv.to);if(len>1)v+=PV.scoutLong*Math.min(4,(len-1)*1.2)*(0.4+looseF);
-        else{const nx=mv.to+(mv.to-mv.from);if(nx>=0&&nx<100&&!LAKE.has(nx)&&!b[nx]&&Math.abs((nx%10)-(mv.to%10))<=1)v-=PV.scoutLong*1.5;}}
+      if(PV.scoutLong&&p.rank===SCOUT){const len=mdist(mv.from,mv.to);
+        // öffnet der Zug eine Angriffslinie auf eine unbekannte Gegnerfigur für den nächsten Zug?
+        let line=false;for(const[dr,dc]of DIRS){let r=rowOf(mv.to)+dr,c=mv.to%10+dc;while(r>=0&&r<10&&c>=0&&c<10){const j=r*10+c;if(LAKE.has(j))break;const e=b[j];if(e&&j!==mv.from){if(e.side!==side&&!e.revealed)line=true;break;}r+=dr;c+=dc;}if(line)break;}
+        if(line)v+=PV.scoutLong*2*(0.5+looseF);else v-=PV.scoutLong*2;
+        if(len>1&&!p.revealed&&!line)v-=PV.scoutLong*6;}
       // Deckung: Vorstöße von 6–8 nur mit einer 9 oder 10 in der Nähe, solange der Gegner noch Stärkere hat
       if(PV.escort&&p.rank>=6&&p.rank<=8){const enemyHalf=side==='r'?rowOf(mv.to)>=5:rowOf(mv.to)<=4;
         if(enemyHalf){const OA=armyLeft(st,other(side));let stronger=0;for(let r=p.rank+1;r<=10;r++)stronger+=OA[r]||0;
