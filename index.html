@@ -289,8 +289,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.12.0';
+const VERSION='2.13.0';
 const CHANGELOG=/*CL*/[
+ ["2.13.0","2026-12-16","Spielweise nach menschlichem Vorbild: 4er vorne als Enttarner, Mineure hinten und erst im Endspiel aktiv, Aufklärer für Vorstöße erst, wenn die gegnerische Front aufgelockert ist, beide 8er auf verschiedene Hälften verteilt, 10er und 9er decken je eine Hälfte des Brettes, Spion bleibt beim 9er."],
  ["2.12.0","2026-12-16","Abgeglichen mit deinen echten Partien: Operationen ruhen, solange eine bedrohte Figur fliehen sollte; Bluffs passen sich stärker daran an, wie oft du sie durchschaust (selbst verschuldete Figurenverluste deutlich weniger). KI lernt deine Fahnen- und Bombenplätze über Partien hinweg. Schlagketten (Rückschlag + Rückeroberung), Eröffnungsabläufe je Plan, eine Fahnenwache und systematisches Abklopfen unbewegter Figuren im Endspiel."],
  ["2.11.0","2026-12-16","Planvolle Voraussicht: Die KI führt Operationen über mehrere Züge – Jagd auf deine bekannten Figuren (eigene Figuren im Weg werden zuerst beiseitegezogen), Abfangen von Angreifern auf ihre Fahne und Befreien eingemauerter Großfiguren. Prüft jede Operation jeden Zug neu und bricht ab, wenn das Ziel flieht oder es zu gefährlich wird. Operationen stehen im Endbildschirm."],
  ["2.10.0","2026-12-16","Fahnenverteidigung rechnet jetzt mit Mineuren (Bomben sind für sie kein Hindernis) und damit, ob ein eigener Verteidiger rechtzeitig ankommt. KI erkennt Mineure, die auf aufgedeckte Bomben zulaufen. Feldmarschall und General werden nicht mehr hinter Bomben eingemauert und bei Bedarf befreit. Aufklärer nutzen freie Linien statt ein Feld zu kriechen. Mineure werden geschont, solange du noch Bomben hast. Vorstöße von 6–8 bevorzugt mit 9/10 in Deckung."],
@@ -603,7 +604,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({learnSetup:1,guard:0.5,opening:1,endgame:1,chain:1,ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({probe4:0,minerBack:1,split:1,learnSetup:1,guard:0.5,opening:1,endgame:1,chain:1,ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -978,7 +979,7 @@ function aiChooseV2core(ai,st){
   const mobOf=bd=>{let m=0;for(let i=0;i<100;i++){const x=bd[i];if(!x||x.side!==side||(x.rank!==10&&x.rank!==9))continue;let fr=[i],seen=new Set([i]),cnt=0;
       for(let st2=0;st2<2;st2++){const nx=[];for(const y of fr)for(const n of NB[y]){if(seen.has(n)||LAKE.has(n)||bd[n])continue;seen.add(n);nx.push(n);cnt++;}fr=nx;}m+=Math.min(3,cnt)*(x.rank===10?1.3:1);}return m;};
   const MOB0=PV.mob?mobOf(b):0,mobW=PV.mob*(RBm.size?6:2.5);
-  let nMovOwn=0,guards=0;const unmovedOpp=[];for(let i=0;i<100;i++){const x=b[i];if(!x)continue;if(x.side===side){if(isMovable(x.rank)){nMovOwn++;if(x.rank>=5&&x.rank!==SPY&&flagD&&flagD[i]<=2)guards++;}}else if(!x.moved&&!x.revealed)unmovedOpp.push(i);}
+  let nMovOwn=0,guards=0,oppFront=0;const unmovedOpp=[];for(let i=0;i<100;i++){const x=b[i];if(x&&x.side!==side){const r=rowOf(i);if(side==='r'?r>=6&&r<=7:r>=2&&r<=3)oppFront++;}}const looseF=Math.max(0,Math.min(1,1-oppFront/18));for(let i=0;i<100;i++){const x=b[i];if(!x)continue;if(x.side===side){if(isMovable(x.rank)){nMovOwn++;if(x.rank>=5&&x.rank!==SPY&&flagD&&flagD[i]<=2)guards++;}}else if(!x.moved&&!x.revealed)unmovedOpp.push(i);}
   const FD0=PV.fdang?flagDanger(b,bel,side):0,FR0=PV.frace?flagRace(b,bel,side):0;ai._fr=FR0;
   for(const mv of moves){
     const p=b[mv.from],q=b[mv.to];let v=0;
@@ -986,6 +987,8 @@ function aiChooseV2core(ai,st){
       v-=PV.fdang*(flagDanger(nb,bel,side)-FD0);if(PV.frace)v-=PV.frace*(flagRace(nb,bel,side)-FR0);
       if(PV.mob&&!q)v+=mobW*(mobOf(nb)-MOB0);}
     if(q){const d=bel.get(q.id),{ev,pw}=attackEV(p.rank,d,flagV,lossV(p.rank),tbOf(p.rank));v+=ev+pw*(RBm.get(mv.to)||0);
+      // 4er als Enttarner: bewegte unbekannte Figur anstoßen, die nach einer hohen aussieht
+      if(PV.probe4&&p.rank===4&&q.moved&&!q.revealed&&d&&d.length>1){let ph=0;for(const[r,w]of d)if(r>=7&&r<=10)ph+=w;v+=PV.probe4*ph*30;}
       let maxp=0;for(const x of d)maxp=Math.max(maxp,x[1]);
       if(!p.revealed&&maxp<0.99)v-=RV(p.rank)*(1-pw*0.5);
       v+=(4+10*s)*P.info*(1-maxp)*(VAL[p.rank]<=35?1:0.2)*(q.moved?1:0.35)*(p.rank===SCOUT?Math.min(1,nSc/4):1);
@@ -1014,8 +1017,13 @@ function aiChooseV2core(ai,st){
       // Plan: Bluff – unbekannte kleine Figur geht selbstbewusst auf bekannte stärkere zu
       if(P.bluff>0.5&&!p.revealed&&p.rank>=3&&p.rank<=5){for(const i of opps){const d=bel.get(b[i].id);if(d.length!==1)continue;const r=d[0][0];
         if(isMovable(r)&&r>p.rank&&r<=8){const dd=mdist(mv.from,i)-mdist(mv.to,i);if(dd>0&&mdist(mv.to,i)>=2){v+=P.bluff*3*dd;break;}}}}
+      // Mineure bleiben bis zum Endspiel hinten (außer gezielt zu bekannten Bomben)
+      if(PV.minerBack&&p.rank===MINER&&dRow>0&&nMovOwn>9){let tgt=false;for(let j=0;j<100;j++){const y=b[j];if(y&&y.side!==side&&y.rank===B&&y.revealed&&mdist(j,mv.to)<mdist(j,mv.from)){tgt=true;break;}}if(!tgt)v-=PV.minerBack*4;}
+      // 10er und 9er decken je eine Hälfte (außer beim Blitz)
+      if(PV.split&&(p.rank===10||p.rank===9)&&P!==PLANS.blitz){const o=p.rank===10?9:10;let oi=-1;for(let j=0;j<100;j++){const y=b[j];if(y&&y.side===side&&y.rank===o){oi=j;break;}}
+        if(oi>=0){const same=c=>(c%10<5)===(oi%10<5);if(same(mv.to)&&!same(mv.from))v-=PV.split*4;if(!same(mv.to)&&same(mv.from))v+=PV.split*3;}}
       // Aufklärer: Tempo nutzen – nicht ein Feld kriechen, wenn die Linie frei ist
-      if(PV.scoutLong&&p.rank===SCOUT&&dRow>0){const len=mdist(mv.from,mv.to);if(len>1)v+=PV.scoutLong*Math.min(4,(len-1)*1.2);
+      if(PV.scoutLong&&p.rank===SCOUT&&dRow>0){const len=mdist(mv.from,mv.to);if(len>1)v+=PV.scoutLong*Math.min(4,(len-1)*1.2)*(0.4+looseF);
         else{const nx=mv.to+(mv.to-mv.from);if(nx>=0&&nx<100&&!LAKE.has(nx)&&!b[nx]&&Math.abs((nx%10)-(mv.to%10))<=1)v-=PV.scoutLong*1.5;}}
       // Deckung: Vorstöße von 6–8 nur mit einer 9 oder 10 in der Nähe, solange der Gegner noch Stärkere hat
       if(PV.escort&&p.rank>=6&&p.rank<=8){const enemyHalf=side==='r'?rowOf(mv.to)>=5:rowOf(mv.to)<=4;
@@ -1056,7 +1064,7 @@ function aiChooseV2core(ai,st){
       if(PV.opening&&st.moves<40){const k=P===PLANS.blitz?'blitz':P===PLANS.festung?'festung':P===PLANS.taeuschung?'taeuschung':'abnutzung';
         if(k==='blitz'&&(p.rank===10||p.rank===9||p.rank===8)&&st.moves>=6&&dRow>0&&FLANKC[ai.plan.flank].includes(mv.to%10))v+=PV.opening*4;
         if(k==='abnutzung'&&(p.rank===5||p.rank===6)&&dRow>0&&mv.to%10>=2&&mv.to%10<=7)v+=PV.opening*3;
-        if(k!=='festung'&&p.rank===SCOUT&&st.moves<16&&dRow>0)v+=PV.opening*2;
+        if(k==='blitz'&&p.rank===SCOUT&&st.moves<16&&dRow>0)v+=PV.opening*2;
         if(k==='festung'&&p.rank>=7&&dRow>0&&st.moves<20)v-=PV.opening*3;}
       // Endspiel: unbewegte Gegnerfiguren systematisch ansteuern (billige Figuren zuerst)
       if(PV.endgame&&nMovOwn<=9&&p.rank<=5&&p.rank!==SPY){let dB=99,dA=99;for(const u of unmovedOpp){dB=Math.min(dB,mdist(mv.from,u));dA=Math.min(dA,mdist(mv.to,u));}if(dA<dB)v+=PV.endgame*3;}
@@ -1178,7 +1186,7 @@ function proVariant(q,avoid,plan){
       return r===0?(lane?0.25+0.5*q:0.05):[0,1,1.2,0.9][r];});put(k,B);bombs--;}
   for(const d of decoys)g[d]=null;
   // --- Figuren: Grundvorlieben × Plan ---
-  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[2,2,1.5,1],3:[.4,1,2.5,2.5],2:[2,2,1.2,.6],1:[0,1,2.5,1.5]};
+  const pref={10:[1,3,2,.5],9:[1,3,2,.5],8:[1.5,3,2,1],7:[2,2,1.5,1],6:[2,2,1.5,1],5:[2,2,1.5,1],4:[3.5,1.5,1,.6],3:[.4,1,2.5,2.5],2:[1.5,2,1.4,.7],1:[0,1,2.5,1.5]};
   const planW=(r,k)=>{const row=Math.floor(k/10),c=k%10,inF=FLc.includes(c),near=Math.abs(c-fc)<=3;
     if(K==='blitz'){if(r>=7&&r<=10)return inF?(row<=1?3:1.5):0.45;if(r===SCOUT)return inF&&row<=1?1.6:1;if(r===MINER)return inF?1.4:1;return 1;}
     if(K==='festung'){if(r>=8)return(row>=2?2:0.6)*(near?2:0.8);if(r>=4&&r<=6)return row===0?1.5:1;if(r===SCOUT)return row===0?0.6:1.1;return 1;}
@@ -1193,6 +1201,7 @@ function proVariant(q,avoid,plan){
     const k=pick(k=>{let w=Math.pow(pref[r][Math.floor(k/10)],0.6+q)*planW(r,k);
       if(r===SPY&&gen>=0&&nb4(gen).includes(k))w*=5;
       if(r===9&&K!=='blitz'){const m=g.indexOf(10);if(m>=0&&((k%10<5)===(m%10<5)))w*=0.4;}
+      if(r===8&&K!=='blitz'){const m=g.indexOf(8);if(m>=0&&((k%10<5)===(m%10<5)))w*=0.45;}
       return w;});
     put(k,r);if(r===9)gen=k;}
   return g.map(r=>R2C[r]).join('');
