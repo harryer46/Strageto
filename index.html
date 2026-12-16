@@ -289,8 +289,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.13.2';
+const VERSION='2.14.0';
 const CHANGELOG=/*CL*/[
+ ["2.14.0","2026-12-16","Risikokalkulation für 8er, 9er und 10er im frühen Spiel: Ihr Verlust wiegt deutlich schwerer, je mehr stärkere Figuren von dir noch verdeckt leben (beim Feldmarschall zählt dein Spion mit). Das Nebel-Risiko neben deinen unbekannten Figuren ist zu Beginn höher. Die KI spielt ihre Großen dadurch früh defensiver und tappt seltener in Köderfallen."],
  ["2.13.2","2026-12-16","Keine Jagd mehr in deine Reihen hinein: Flieht eine bekannte Figur in ihre eigene Hälfte, gilt das als Köder. Solange stärkere Figuren von dir verdeckt leben, rechnet die KI für ihre Großfiguren neben unbekannten Figuren in deiner Hälfte mit spürbarem Risiko (Nebel) und zählt alle Nachbarn am Weg zusammen."],
  ["2.13.1","2026-12-16","Spion greift nur noch einen so gut wie sicheren Feldmarschall an (ab 85 %) und ist für die KI viel wertvoller, solange dein Feldmarschall lebt – bei Verdacht testet sie erst mit einer billigen Figur. Aufklärer machen keine ziellosen weiten Züge mehr (verriet sie sofort); weit nur noch als Angriff oder um eine Angriffslinie zu öffnen."],
  ["2.13.0","2026-12-16","Spielweise nach menschlichem Vorbild: 4er vorne als Enttarner, Mineure hinten und erst im Endspiel aktiv, Aufklärer für Vorstöße erst, wenn die gegnerische Front aufgelockert ist, beide 8er auf verschiedene Hälften verteilt, 10er und 9er decken je eine Hälfte des Brettes, Spion bleibt beim 9er."],
@@ -606,7 +607,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({fog:1,spyGate:0.85,probe4:0,minerBack:1,split:1,learnSetup:1,guard:0.5,opening:1,endgame:1,chain:1,ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({early:1,fog:1,spyGate:0.85,probe4:0,minerBack:1,split:1,learnSetup:1,guard:0.5,opening:1,endgame:1,chain:1,ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -682,7 +683,7 @@ function worstReply(board,bel,ai,revSet){
     if(ps>0.15)for(const[dr,dc]of DIRS){let r=rowOf(i)+dr,c=i%10+dc,k=0;while(r>=0&&r<10&&c>=0&&c<10){const j=r*10+c;if(LAKE.has(j))break;if(board[j]){if(k>0)cand.push(j);break;}r+=dr;c+=dc;k++;}}
     for(const n of cand){const x=board[n];if(!x||x.side!==side)continue;const far=mdist(i,n)>1;let g=0;
       for(const[r,q]of d){if(!isMovable(r))continue;if(far&&r!==SCOUT)continue;const o=fight(r,x.rank);
-        let v=o==='att'?VAL[x.rank]:o==='tie'?VAL[x.rank]-VAL[r]:-VAL[r];
+        const XV=VAL[x.rank]*(ai._bigF?ai._bigF(x.rank):1);let v=o==='att'?XV:o==='tie'?XV-VAL[r]:-VAL[r];
         if(o==='att'||o==='tie'){let rec=0;for(const m of NB[n]){const y=board[m];if(y&&y.side===side&&y!==x&&isMovable(y.rank)&&fight(y.rank,r)==='att')rec=Math.max(rec,VAL[r]*0.85);}v-=rec;}
         g+=q*(rev(x)?Math.max(0,v):0.4*Math.max(0,v));}
       if(x.rank===F)g=Math.max(g,0);if(g>worst)worst=g;}}
@@ -850,7 +851,7 @@ function trapBel(st,ai,bel,mv,p){
 // Mindestens ein Sockelwert je verdeckter stärkerer Figur, die noch lebt – Menschen halten ihre Großen gern verdeckt in der Nähe.
 function fogP(st,bel,side,zRank,e){const opp=other(side);const d=bel.get(e.id);if(!d||d.length===1)return 0;let pb=0;for(const[r,q]of d)if(isMovable(r)&&fight(r,zRank)==='att')pb+=q;
   if(!PV.fog)return pb;let hid=0;const OA=armyLeft(st,opp);for(let r=zRank+1;r<=10;r++){let known=0;for(let i=0;i<100;i++){const x=st.board[i];if(x&&x.side===opp&&x.revealed&&x.rank===r)known++;}hid+=Math.max(0,(OA[r]||0)-known);}
-  if(zRank===10&&OA[SPY]>0)hid+=0.5;return Math.max(pb,Math.min(0.5,PV.fog*0.15*hid));}
+  if(zRank===10&&OA[SPY]>0)hid+=0.5;const ea=PV.early?1+0.6*PV.early*Math.max(0,1-st.moves/180):1;return Math.max(pb,Math.min(0.55,PV.fog*0.15*hid*ea));}
 function opPath(b,side,from,goals){const G=new Set(goals);const D=new Map([[from,0]]),P=new Map(),Q=[[from]];
   for(let c=0;c<Q.length&&c<=12;c++){const L=Q[c];if(!L)continue;for(const x of L){if(D.get(x)!==c)continue;if(G.has(x)&&x!==from){const path=[];let y=x;while(y!==from){path.unshift(y);y=P.get(y);}return{cost:c,path};}
       for(const n of NB[x]){if(LAKE.has(n))continue;const y=b[n];let cost=1;if(y){if(y.side!==side)continue;if(!isMovable(y.rank))continue;cost=3;}
@@ -947,7 +948,13 @@ function aiChooseV2core(ai,st){
   const late=oppMovE<=6||st.moves>500;
   let nSc=0,nMi=0;for(const x of b)if(x&&x.side===side){if(x.rank===SCOUT)nSc++;if(x.rank===MINER)nMi++;}
   const oppBombs=6-st.captured[other(side)].filter(r=>r===B).length,opp10=!st.captured[other(side)].includes(10);
-  const lossV=r=>r===SPY&&opp10&&PV.spyGate?VAL[r]*2.2:r===SCOUT?VAL[r]*(1+(8-nSc)/2.5):r===MINER?VAL[r]*(1+(5-nMi)/2)*(PV.minerKeep?1+PV.minerKeep*oppBombs/6:1):VAL[r];
+  // Frühes Spiel: 8er, 9er, 10er sind spielentscheidend – solange stärkere Gegner verdeckt leben, wiegt ihr Verlust schwerer
+  const early=PV.early?PV.early*Math.max(0,Math.min(1,1-st.moves/180)):0;
+  const hidStr=r=>{const opp=other(side),OA=armyLeft(st,opp);let h=0;for(let k=r+1;k<=10;k++){let kn=0;for(let i=0;i<100;i++){const x=b[i];if(x&&x.side===opp&&x.revealed&&x.rank===k)kn++;}h+=Math.max(0,(OA[k]||0)-kn);}if(r===10&&OA[SPY]>0)h+=1;return h;};
+  const HS={8:hidStr(8),9:hidStr(9),10:hidStr(10)};
+  const bigF=r=>r>=8&&r<=10?1+early*(0.5+0.35*Math.min(3,HS[r])):1;
+  ai._bigF=bigF;
+  const lossV=r=>bigF(r)*(r===SPY&&opp10&&PV.spyGate?VAL[r]*2.2:r===SCOUT?VAL[r]*(1+(8-nSc)/2.5):r===MINER?VAL[r]*(1+(5-nMi)/2)*(PV.minerKeep?1+PV.minerKeep*oppBombs/6:1):VAL[r]);
   const flagV=(late?1500:900)*PV.flagV;
   const D={};for(const i of opps)D[i]=bfsFrom(st,i,side);
   const flagD=myFlag>=0?bfsFrom(st,myFlag,side):null;
