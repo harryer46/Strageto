@@ -289,8 +289,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.11.0';
+const VERSION='2.12.0';
 const CHANGELOG=/*CL*/[
+ ["2.12.0","2026-12-16","Abgeglichen mit deinen echten Partien: Operationen ruhen, solange eine bedrohte Figur fliehen sollte; Bluffs passen sich stärker daran an, wie oft du sie durchschaust (selbst verschuldete Figurenverluste deutlich weniger). KI lernt deine Fahnen- und Bombenplätze über Partien hinweg. Schlagketten (Rückschlag + Rückeroberung), Eröffnungsabläufe je Plan, eine Fahnenwache und systematisches Abklopfen unbewegter Figuren im Endspiel."],
  ["2.11.0","2026-12-16","Planvolle Voraussicht: Die KI führt Operationen über mehrere Züge – Jagd auf deine bekannten Figuren (eigene Figuren im Weg werden zuerst beiseitegezogen), Abfangen von Angreifern auf ihre Fahne und Befreien eingemauerter Großfiguren. Prüft jede Operation jeden Zug neu und bricht ab, wenn das Ziel flieht oder es zu gefährlich wird. Operationen stehen im Endbildschirm."],
  ["2.10.0","2026-12-16","Fahnenverteidigung rechnet jetzt mit Mineuren (Bomben sind für sie kein Hindernis) und damit, ob ein eigener Verteidiger rechtzeitig ankommt. KI erkennt Mineure, die auf aufgedeckte Bomben zulaufen. Feldmarschall und General werden nicht mehr hinter Bomben eingemauert und bei Bedarf befreit. Aufklärer nutzen freie Linien statt ein Feld zu kriechen. Mineure werden geschont, solange du noch Bomben hast. Vorstöße von 6–8 bevorzugt mit 9/10 in Deckung."],
  ["2.9.0","2026-12-15","KI experimentiert: Sie probiert Taktiken aus (mehr bluffen, Köder-Fallen, Bluffs gegen Aufgedeckte, schwache Flanke, Abtausch, Druck, Fahnenjagd), misst nach 14 Zügen ihre Siegchance, wiederholt was wirkt und verwirft den Rest – über Partien hinweg gelernt. Kann sie eine deiner bekannten hohen Figuren jagen, hat die Jagd Vorrang. Stufe 80+ lernt außerdem, welche Startpläne gegen dich gewinnen. Experimente stehen im Endbildschirm."],
@@ -602,7 +603,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({learnSetup:1,guard:0.5,opening:1,endgame:1,chain:1,ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -622,7 +623,9 @@ function beliefsV2(st,ai){
   const wf=[],wb=[];let sF=0,sB=0;
   for(const[i,p]of unm){const dp=Math.max(0,Math.min(3,(rowOf(i)-back)*dir));
     let nbB=0;for(const n of NB[i]){const q=st.board[n];if(q&&q.side===opp&&!q.moved)nbB++;}
-    const a=fF[dp]*(1+0.35*nbB),c=fB[dp]*(1+0.15*nbB);wf.push(a);wb.push(c);sF+=a;sB+=c;}
+    let a=fF[dp]*(1+0.35*nbB),c=fB[dp]*(1+0.15*nbB);
+    const OS=globalThis.__OPS;if(OS&&OS.n&&PV.learnSetup){const k=opp==='b'?i:99-i;a*=1+PV.learnSetup*6*(OS.F[k]||0)/OS.n;c*=1+PV.learnSetup*2.5*(OS.B[k]||0)/OS.n;}
+    wf.push(a);wb.push(c);sF+=a;sB+=c;}
   unm.forEach(([i,p],k)=>{
     const pF=nF&&sF?Math.min(0.95,nF*wf[k]/sF):0,pB=nB&&sB?Math.min(0.9,nB*wb[k]/sB):0,rest=Math.max(0.02,1-pF-pB);
     const d=bel.get(p.id);let mov=0;for(const[r,w]of d)if(isMovable(r))mov+=w;
@@ -796,7 +799,7 @@ function bluffBonus(st,ai,bel,ctx,mv,flagD,FL){
       for(const m of b.keys()){const y=b[m];if(!y||y.side!==side||y===p||!y.revealed||!isMovable(y.rank)||fight(er,y.rank)!=='att')continue;if(mdist(m,n)===2&&VAL[y.rank]*0.45>purpose){purpose=VAL[y.rank]*0.45;why='Figur decken';}}}
     if(baitGain>VAL[p.rank]&&!why){why='Falle mit Rückendeckung';}
     if(baitGain<=VAL[p.rank]&&(purpose<=0||VAL[p.rank]>purpose*(PV.bcheap??0.8)))continue;
-    const succ=(1-pA)*Math.min(1,fear*1.3)*ai.bluffTrust;
+    const succ=(1-pA)*Math.min(1,fear*1.3)*ai.bluffTrust*(ai.bluffTrust<0.8?ai.bluffTrust/0.8:1);
     const net=purpose*succ-(VAL[p.rank]-baitGain)*pA*(1-succ)*(baitGain>0?1:1.2);
     if(baitGain>VAL[p.rank]&&why!=='Falle mit Rückendeckung')why+=' (mit Rückendeckung)';
     if(net>(PV.bnet??8)&&(!best||net>best.net))best={net,eid:e.id,why,er,xr:p.rank,ecell:n};}
@@ -975,6 +978,7 @@ function aiChooseV2core(ai,st){
   const mobOf=bd=>{let m=0;for(let i=0;i<100;i++){const x=bd[i];if(!x||x.side!==side||(x.rank!==10&&x.rank!==9))continue;let fr=[i],seen=new Set([i]),cnt=0;
       for(let st2=0;st2<2;st2++){const nx=[];for(const y of fr)for(const n of NB[y]){if(seen.has(n)||LAKE.has(n)||bd[n])continue;seen.add(n);nx.push(n);cnt++;}fr=nx;}m+=Math.min(3,cnt)*(x.rank===10?1.3:1);}return m;};
   const MOB0=PV.mob?mobOf(b):0,mobW=PV.mob*(RBm.size?6:2.5);
+  let nMovOwn=0,guards=0;const unmovedOpp=[];for(let i=0;i<100;i++){const x=b[i];if(!x)continue;if(x.side===side){if(isMovable(x.rank)){nMovOwn++;if(x.rank>=5&&x.rank!==SPY&&flagD&&flagD[i]<=2)guards++;}}else if(!x.moved&&!x.revealed)unmovedOpp.push(i);}
   const FD0=PV.fdang?flagDanger(b,bel,side):0,FR0=PV.frace?flagRace(b,bel,side):0;ai._fr=FR0;
   for(const mv of moves){
     const p=b[mv.from],q=b[mv.to];let v=0;
@@ -1045,10 +1049,30 @@ function aiChooseV2core(ai,st){
       const last=h[h.length-1];if(last&&last.id===p.id&&last.from===mv.to)v-=12;
       // Fahne schützen: nicht aus dem Weg gehen, wenn Eindringlinge da sind
       if(intruders.length&&flagD&&flagD[mv.to]>flagD[mv.from]&&flagD[mv.from]<=2&&p.rank>=6)v-=15;
+      // Ständige Fahnenwache: mindestens eine Figur ≥5 in Reichweite 2 der Fahne
+      if(PV.guard&&myFlag>=0&&nMovOwn>6){const near=i=>flagD&&flagD[i]<=2;
+        if(p.rank>=5&&p.rank!==SPY){if(near(mv.from)&&!near(mv.to)&&guards<=1)v-=PV.guard*22;if(!near(mv.from)&&near(mv.to)&&guards===0)v+=PV.guard*14;}}
+      // Eröffnung nach Plan (erste 40 Halbzüge)
+      if(PV.opening&&st.moves<40){const k=P===PLANS.blitz?'blitz':P===PLANS.festung?'festung':P===PLANS.taeuschung?'taeuschung':'abnutzung';
+        if(k==='blitz'&&(p.rank===10||p.rank===9||p.rank===8)&&st.moves>=6&&dRow>0&&FLANKC[ai.plan.flank].includes(mv.to%10))v+=PV.opening*4;
+        if(k==='abnutzung'&&(p.rank===5||p.rank===6)&&dRow>0&&mv.to%10>=2&&mv.to%10<=7)v+=PV.opening*3;
+        if(k!=='festung'&&p.rank===SCOUT&&st.moves<16&&dRow>0)v+=PV.opening*2;
+        if(k==='festung'&&p.rank>=7&&dRow>0&&st.moves<20)v-=PV.opening*3;}
+      // Endspiel: unbewegte Gegnerfiguren systematisch ansteuern (billige Figuren zuerst)
+      if(PV.endgame&&nMovOwn<=9&&p.rank<=5&&p.rank!==SPY){let dB=99,dA=99;for(const u of unmovedOpp){dB=Math.min(dB,mdist(mv.from,u));dA=Math.min(dA,mdist(mv.to,u));}if(dA<dB)v+=PV.endgame*3;}
     }
+    // Schlagkette: holt die Reserve sein Rückschläger wieder?
+    if(PV.chain&&q){const d0=bel.get(q.id);const{pw}=attackEV(p.rank,d0,flagV);if(pw>0.6){let rec=0;
+        for(const n of NB[mv.to]){const e=b[n];if(!e||e.side===side||n===mv.to)continue;const de=bel.get(e.id);if(!de||de.length!==1)continue;const er=de[0][0];if(!isMovable(er)||fight(er,p.rank)!=='att')continue;
+          for(const m of NB[mv.to]){const z=b[m];if(!z||z.side!==side||m===mv.from||!isMovable(z.rank))continue;if(fight(z.rank,er)==='att'){rec=Math.max(rec,VAL[er]*0.7);break;}}}
+        v+=PV.chain*rec;}}
     sc.push({mv,v});
   }
-  const OB=opStep(ai,st,bel,side,FR0,RBm);if(OB)for(const x of sc){const k=x.mv.from+'>'+x.mv.to;if(OB.has(k)){x.v+=OB.get(k);x.op=1;}}
+  // Erst retten, dann planen: hängt eine eigene Figur an einer bekannten stärkeren und kann fliehen, ruhen Operationen
+  let urgent=0;for(let i=0;i<100;i++){const y=b[i];if(!y||y.side!==side||!isMovable(y.rank))continue;let thr=false;
+    for(const n of NB[i]){const e=b[n];if(!e||e.side===side)continue;const d=bel.get(e.id);if(d&&d.length===1&&fight(d[0][0],y.rank)==='att'){thr=true;break;}}
+    if(thr&&NB[i].some(n=>!LAKE.has(n)&&!b[n]))urgent=Math.max(urgent,lossV(y.rank));}
+  const OB=opStep(ai,st,bel,side,FR0,RBm);if(OB){const sc0=urgent>=20?0.25:1;for(const x of sc){const k=x.mv.from+'>'+x.mv.to;if(OB.has(k)){x.v+=OB.get(k)*sc0;x.op=1;}}}
   sc.sort((a,c)=>c.v-a.v);
   // Blick auf die Antwort des Gegners für die besten Kandidaten
   const K=Math.min(sc.length,6+Math.round(8*s));
@@ -1205,7 +1229,7 @@ const PRESETS=[
  {name:'Mittelbunker (Fahne Mitte)',code:'2526226252'+'74X3BB9347'+'86S3BB3768'+'254BFB3452'},
  {name:'Bluff-Ecke (Fahne rechts, Köder links)',code:'26325262B2'+'5927SX4786'+'B4B328537B'+'436253B4BF'},
  {name:'Blitzangriff (starke Front)',code:'9262X26B72'+'5384S74352'+'6B2382B746'+'BFB53243B5'}];
-globalThis.__engine={tradeBonusTable,domScore,armyLeft,exploitFlank,aiSetupPlan,perceivedTable,fearTable,PLANS,planLabel,genSetupPro,setupScore,aiSetupFor,aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
+globalThis.__engine={fight,tradeBonusTable,domScore,armyLeft,exploitFlank,aiSetupPlan,perceivedTable,fearTable,PLANS,planLabel,genSetupPro,setupScore,aiSetupFor,aiChooseV2,beliefsV2,attackEV,newGame,legalMoves,applyMove,makeAI,aiObserve,aiChoose,genSetup,validCode,PRESETS,INIT,RANKS};
 
 // ================= UI =================
 if(typeof document!=='undefined'){
@@ -1628,7 +1652,7 @@ function startGame(){
   if(setup.some(x=>x===null))return;
   const flipped=maybeRandMirror();
   globalThis.__PLS=store.get('stratego.planStats',null);const _af=store.get('stratego.aiFlags',[]);const _sp=aiSetupPlan(level,_af);const _ac=_sp.code;{const fi=_ac.indexOf('F');store.set('stratego.aiFlags',[fi%10,..._af].slice(0,2));}
-  me='b';st=newGame(myCode(),_ac);ai=makeAI('r',level);ai.plan=_sp.plan;ai.bluffTrust=store.get('stratego.bluffTrust',0.9);ai.hon=store.get('stratego.honesty',null);globalThis.__EXS=store.get('stratego.exploits',{});st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
+  me='b';st=newGame(myCode(),_ac);ai=makeAI('r',level);ai.plan=_sp.plan;ai.bluffTrust=store.get('stratego.bluffTrust',0.9);ai.hon=store.get('stratego.honesty',null);globalThis.__EXS=store.get('stratego.exploits',{});globalThis.__OPS=store.get('stratego.oppSetup',null);st.init=JSON.parse(JSON.stringify(st.board));st.rec=[];st.adv=[0];st.wp=[0.5];advisorInit();
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');
   $('gSaveRow').classList.remove('hidden');$('gSaveMsg').textContent='Wird nach jedem Zug automatisch gesichert.';
   render();renderInfo();say('start',true);
@@ -1662,6 +1686,9 @@ function reasonText(win,forfeit,oppForfeit){
 function endGame(forfeit){
   if(ai&&ai.v2&&ai.bluffTrust!=null)store.set('stratego.bluffTrust',ai.bluffTrust);
   if(ai&&ai.v2&&globalThis.__EXS)store.set('stratego.exploits',globalThis.__EXS);
+  if(ai&&st.init&&!st._opsDone){st._opsDone=1;const O=store.get('stratego.oppSetup',{n:0,F:{},B:{}}),hs=other(ai.side);
+    st.init.forEach((p,i)=>{if(!p||p.side!==hs)return;const k=hs==='b'?i:99-i;if(p.rank===F)O.F[k]=(O.F[k]||0)+1;if(p.rank===B)O.B[k]=(O.B[k]||0)+1;});O.n++;
+    if(O.n>15){for(const t of['F','B'])for(const k in O[t])O[t][k]*=0.93;O.n*=0.93;}store.set('stratego.oppSetup',O);globalThis.__OPS=O;}
   if(ai&&ai.level>=80&&ai.plan&&ai.plan.log&&ai.plan.log[0]&&!st._plsDone){st._plsDone=1;const PS=store.get('stratego.planStats',{}),k=ai.plan.log[0].key,t=PS[k]||(PS[k]={n:0,w:0});t.n++;if(st.winner===ai.side)t.w++;else if(!st.winner)t.w+=0.5;
     if(t.n>20){t.n*=0.9;t.w*=0.9;}store.set('stratego.planStats',PS);}
   if(ai&&ai.v2&&ai.hon){const h=ai.hon,k=Math.min(1,30/Math.max(1,h.ok+h.bad));store.set('stratego.honesty',{ok:h.ok*k,bad:h.bad*k});}
