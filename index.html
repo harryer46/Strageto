@@ -289,8 +289,9 @@ ${J}`;se.test(Q)&&(H(F),F=setTimeout(ne,jo))},Ue=()=>{b.iceGatheringState==="com
 <script>
 {
 "use strict";
-const VERSION='2.10.0';
+const VERSION='2.11.0';
 const CHANGELOG=/*CL*/[
+ ["2.11.0","2026-12-16","Planvolle Voraussicht: Die KI führt Operationen über mehrere Züge – Jagd auf deine bekannten Figuren (eigene Figuren im Weg werden zuerst beiseitegezogen), Abfangen von Angreifern auf ihre Fahne und Befreien eingemauerter Großfiguren. Prüft jede Operation jeden Zug neu und bricht ab, wenn das Ziel flieht oder es zu gefährlich wird. Operationen stehen im Endbildschirm."],
  ["2.10.0","2026-12-16","Fahnenverteidigung rechnet jetzt mit Mineuren (Bomben sind für sie kein Hindernis) und damit, ob ein eigener Verteidiger rechtzeitig ankommt. KI erkennt Mineure, die auf aufgedeckte Bomben zulaufen. Feldmarschall und General werden nicht mehr hinter Bomben eingemauert und bei Bedarf befreit. Aufklärer nutzen freie Linien statt ein Feld zu kriechen. Mineure werden geschont, solange du noch Bomben hast. Vorstöße von 6–8 bevorzugt mit 9/10 in Deckung."],
  ["2.9.0","2026-12-15","KI experimentiert: Sie probiert Taktiken aus (mehr bluffen, Köder-Fallen, Bluffs gegen Aufgedeckte, schwache Flanke, Abtausch, Druck, Fahnenjagd), misst nach 14 Zügen ihre Siegchance, wiederholt was wirkt und verwirft den Rest – über Partien hinweg gelernt. Kann sie eine deiner bekannten hohen Figuren jagen, hat die Jagd Vorrang. Stufe 80+ lernt außerdem, welche Startpläne gegen dich gewinnen. Experimente stehen im Endbildschirm."],
  ["2.8.0","2026-12-15","Münzwurf entscheidet, wer beginnt. KI verteidigt die Fahne vorausschauend (Wettlauf: wie schnell kommt deine Figur hin, wer blockt, wer bewacht). Weniger Planwechsel – Festung nur bei echter Fahnengefahr, danach zurück zum ursprünglichen Plan. Stufe 100 wählt offensivere Pläne; jede Aufstellung auf jeder Stufe folgt einem Plan. KI jagt deine bekannten Räuber in ihrer Hälfte gezielter."],
@@ -601,7 +602,7 @@ function replan(ai,st,intr){
 
 // ================= KI v2 (Stufen 61–100): Wege, Ziele, Enttarnungskosten, Blick auf die Antwort =================
 const REVEAL={10:70,9:40,8:16,7:6};
-const PV=Object.assign({mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
+const PV=Object.assign({ops:1,mob:1,minLR:6,escort:0.5,scoutLong:1,minerKeep:1,explore:1,exC:6,raid:0.5,frace:1,calm:1,fdang:2,flane:1,bbait:1,appr:1,hintLR:14,spyLR:10,trap:1,xflank:1,brev:1,army:1,mission:0,replyW:1.6,goalW:1,flagV:0.3,shuffle:1,noise:11,search:0,bluff:1,bait:1,bpa:0.33,bfear:0.58,bnet:6,btrust:0.9,bcheap:0.9},(typeof globalThis!=='undefined'&&globalThis.__PV)||{});
 function bfsFrom(st,src,side){
   const D=new Array(100).fill(99),q=[src];D[src]=0;
   for(let h=0;h<q.length;h++){const c=q[h];for(const n of NB[c]){if(D[n]<=D[c]+1)continue;const p=st.board[n];
@@ -836,6 +837,60 @@ function trapBel(st,ai,bel,mv,p){
     let sum=0;const nd=d.map(([r,w])=>{const k=isMovable(r)&&fight(r,p.rank)==='att'?1+5*sus:1;sum+=w*k;return[r,w*k];});
     if(!out)out=new Map(bel);out.set(e.id,nd.map(([r,w])=>[r,w/sum]));}
   return out;}
+// ================= OPERATIONEN: planvolle Voraussicht über mehrere Züge =================
+// Jagd (Figur Z holt bekannte Figur E), Abfangen (Verteidiger stellt sich einem Angreifer auf die Fahne in den Weg),
+// Befreien (eingemauerter 9er/10er). Eigene Figuren im Weg werden zuerst beiseitegezogen.
+function opPath(b,side,from,goals){const G=new Set(goals);const D=new Map([[from,0]]),P=new Map(),Q=[[from]];
+  for(let c=0;c<Q.length&&c<=12;c++){const L=Q[c];if(!L)continue;for(const x of L){if(D.get(x)!==c)continue;if(G.has(x)&&x!==from){const path=[];let y=x;while(y!==from){path.unshift(y);y=P.get(y);}return{cost:c,path};}
+      for(const n of NB[x]){if(LAKE.has(n))continue;const y=b[n];let cost=1;if(y){if(y.side!==side)continue;if(!isMovable(y.rank))continue;cost=3;}
+        const nd=c+cost;if(nd<=12&&(!D.has(n)||nd<D.get(n))){D.set(n,nd);P.set(n,x);(Q[nd]=Q[nd]||[]).push(n);}}}}
+  return null;}
+function opStep(ai,st,bel,side,FR0,RBm){
+  if(!ai.v2||!PV.ops)return null;const b=st.board,opp=other(side);if(!ai.ops)ai.ops={cur:null,log:[]};const O=ai.ops;
+  const find=id=>{for(let i=0;i<100;i++)if(b[i]&&b[i].id===id)return i;return -1;};
+  const known=e=>{const d=bel.get(e.id);return d&&d.length===1?d[0][0]:null;};
+  const oppSpy=armyLeft(st,opp)[SPY]>0;
+  const risk=(z,path)=>{let r=0;for(const c of path.slice(0,4))for(const n of NB[c]){const e=b[n];if(!e||e.side!==opp)continue;const d=bel.get(e.id);if(!d||d.length===1)continue;
+      let pb=0;for(const[rr,q]of d)if(isMovable(rr)&&fight(rr,z.rank)==='att')pb+=q;r=Math.max(r,pb);}return r*lossVal(z.rank);};
+  const lossVal=r=>VAL[r]*(r===10?1.2:1);
+  const evalHunt=(zi,ti)=>{const z=b[zi],e=b[ti],er=known(e);if(er==null||!isMovable(er)||fight(z.rank,er)!=='att')return null;
+    const goals=NB[ti].filter(n=>!LAKE.has(n));const P=opPath(b,side,zi,goals);if(!P||P.cost>10)return null;
+    const sc=VAL[er]+(RBm.get(ti)||0)*0.7-6*P.cost-(z.revealed?0:(REVEAL[z.rank]||0)*0.4)-(z.rank===10&&oppSpy?20:0)-risk(z,P.path);
+    return{sc,path:P.path};};
+  // laufende Operation prüfen
+  let op=O.cur;
+  if(op){const zi=find(op.zid),ti=op.tid!=null?find(op.tid):-1;let end=null;
+    if(zi<0)end='fail';else if(op.type==='free'){if(NB[zi].some(n=>!LAKE.has(n)&&!b[n]))end='ok';}else if(ti<0)end='ok';
+    if(!end&&st.moves-op.t0>36)end='abort';
+    if(!end&&op.type==='hunt'){const h=evalHunt(zi,ti);if(!h||h.sc<0)end='abort';}
+    if(end){O.log.push({move:st.moves,type:op.type,zr:op.zr,tr:op.tr,ev:end});O.cur=op=null;}}
+  // Kandidaten
+  let best=null;const consider=c=>{if(c&&c.sc>18&&(!best||c.sc>best.sc))best=c;};
+  for(let ti=0;ti<100;ti++){const e=b[ti];if(!e||e.side!==opp)continue;const er=known(e);if(er==null||!isMovable(er)||er<3)continue;
+    for(let zi=0;zi<100;zi++){const z=b[zi];if(!z||z.side!==side||!isMovable(z.rank)||z.rank===SPY&&er!==10)continue;if(mdist(zi,ti)>11)continue;
+      const h=evalHunt(zi,ti);if(h)consider({type:'hunt',zid:z.id,tid:e.id,zr:z.rank,tr:er,sc:h.sc});}}
+  // Abfangen bei Fahnengefahr
+  if(FR0>90){let f=-1;for(let i=0;i<100;i++)if(b[i]&&b[i].side===side&&b[i].rank===F){f=i;break;}
+    if(f>=0)for(let ti=0;ti<100;ti++){const e=b[ti];if(!e||e.side!==opp||mdist(ti,f)>8)continue;const d=bel.get(e.id);if(!d)continue;
+      for(let zi=0;zi<100;zi++){const z=b[zi];if(!z||z.side!==side||!isMovable(z.rank))continue;let g=0,pm=0;for(const[r,q]of d)if(isMovable(r)){pm+=q;const o=fight(z.rank,r);if(o==='att'||o==='tie')g+=q;}
+        if(pm<0.3||g/pm<0.6)continue;const P=opPath(b,side,zi,NB[ti].filter(n=>!LAKE.has(n)));if(!P||P.cost>9)continue;
+        consider({type:'defend',zid:z.id,tid:e.id,zr:z.rank,tr:known(e),sc:FR0*0.35*(1-mdist(ti,f)/12)+30-5*P.cost-risk(z,P.path)*0.5});}}}
+  // Befreien
+  for(let zi=0;zi<100;zi++){const z=b[zi];if(!z||z.side!==side||(z.rank!==10&&z.rank!==9))continue;if(NB[zi].some(n=>!LAKE.has(n)&&!b[n]))continue;
+    if(NB[zi].some(n=>b[n]&&b[n].side===side&&isMovable(b[n].rank)))consider({type:'free',zid:z.id,tid:null,zr:z.rank,tr:null,sc:22+(RBm.size?20:0)});}
+  if(best&&(!op||best.sc>(op.sc||0)+45||best.type===op.type&&best.zid===op.zid&&best.tid===op.tid)){
+    if(!op||best.zid!==op.zid||best.tid!==op.tid){if(op)O.log.push({move:st.moves,type:op.type,zr:op.zr,tr:op.tr,ev:'abort'});O.cur=op={...best,t0:st.moves};O.log.push({move:st.moves,type:op.type,zr:op.zr,tr:op.tr,ev:'start'});}
+    else op.sc=best.sc;}
+  if(!op)return null;
+  // nächsten Schritt bestimmen
+  const zi=find(op.zid);if(zi<0)return null;const bon=new Map(),B0=Math.min(45,14+Math.max(0,op.sc)*0.25)*PV.ops;
+  const clear=(cell,path)=>{const y=b[cell];for(const n of NB[cell]){if(LAKE.has(n)||b[n]||path.includes(n))continue;bon.set(cell+'>'+n,B0*0.8);}};
+  if(op.type==='free'){for(const n of NB[zi]){const y=b[n];if(y&&y.side===side&&isMovable(y.rank))clear(n,[]);}return bon;}
+  const ti=find(op.tid);if(ti<0)return null;
+  if(NB[zi].includes(ti)){if(op.type==='hunt'||fight(b[zi].rank,known(b[ti])??0)==='att')bon.set(zi+'>'+ti,B0);return bon;}
+  const P=opPath(b,side,zi,NB[ti].filter(n=>!LAKE.has(n)));if(!P)return null;const nx=P.path[0];
+  if(b[nx])clear(nx,P.path);else bon.set(zi+'>'+nx,B0);
+  return bon;}
 // ================= EXPLOITS AUSPROBIEREN (lernend, über Partien hinweg) =================
 // Die KI testet Taktiken; was ihre Siegchance hebt, wird wiederholt, was nicht wirkt, verworfen.
 // Solange sie eine deiner bekannten hohen Figuren jagen kann, hat die Jagd Vorrang – dann wird nicht experimentiert.
@@ -993,6 +1048,7 @@ function aiChooseV2core(ai,st){
     }
     sc.push({mv,v});
   }
+  const OB=opStep(ai,st,bel,side,FR0,RBm);if(OB)for(const x of sc){const k=x.mv.from+'>'+x.mv.to;if(OB.has(k)){x.v+=OB.get(k);x.op=1;}}
   sc.sort((a,c)=>c.v-a.v);
   // Blick auf die Antwort des Gegners für die besten Kandidaten
   const K=Math.min(sc.length,6+Math.round(8*s));
@@ -1622,8 +1678,10 @@ function endGame(forfeit){
   const planTxt=ai&&ai.plan?'<p class="plog"><b>Plan der KI:</b> '+ai.plan.log.map((e,i)=>esc((i?`Zug ${e.move}: `:'')+PLANS[e.key].name+(e.key==='blitz'||e.key==='taeuschung'?` (${FLANKN[e.flank]})`:'')+(i?` – ${e.reason}`:''))).join(' → ')+'</p>':'';
   const EXE={ok:'✓ hat gewirkt',drop:'✗ verworfen',again:'↻ wiederholt',hunt:'⏸ Jagd hatte Vorrang'};
   const exTxt=ai&&ai.ex&&ai.ex.log.length?'<p class="plog"><b>Experimente der KI:</b> '+ai.ex.log.filter(e=>e.ev!=='start').slice(-8).map(e=>esc(`Zug ${e.move}: ${EXPLOITS[e.key].name} – ${EXE[e.ev]}${e.r!=null&&e.ev!=='again'?` (${e.r>0?'+':''}${e.r} % Siegchance)`:''}`)).join(' · ')+'</p>':'';
+  const OPN=o=>o.type==='hunt'?`Jagd: ${rk(o.zr)} auf ${o.tr!=null?rk(o.tr):'?'}`:o.type==='defend'?`Fahne verteidigen mit ${rk(o.zr)}`:`${rk(o.zr)} befreien`,OPE={ok:'✓ geschafft',fail:'✗ gescheitert',abort:'– abgebrochen'};
+  const opsTxt=ai&&ai.ops&&ai.ops.log.some(e=>e.ev!=='start')?'<p class="plog"><b>Operationen der KI:</b> '+ai.ops.log.filter(e=>e.ev!=='start'&&!(e.ev==='abort'&&e.type==='hunt')).slice(-8).map(e=>esc(`Zug ${e.move}: ${OPN(e)} ${OPE[e.ev]}`)).join(' · ')+'</p>':'';
   const bs=ai&&ai.bluffStats;const bluffTxt=bs&&ai.v2?`<p class="plog"><b>Bluffs der KI:</b> ${bs.tries?`${bs.tries} versucht – ${bs.ok} ${bs.ok===1?'hat':'haben'} gewirkt, ${bs.called} ${bs.called===1?'wurde':'wurden'} durchschaut`:'keine – die Lage hat es nicht hergegeben'}.</p>`:'';
-  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+planTxt+exTxt+bluffTxt+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p><p class="mut" id="oMsg"></p>',btn);showAdvPanel();
+  overlay(win?'Sieg!':draw?'Unentschieden':'Niederlage',reasonText(win,forfeit),advChartHTML(st.adv)+planTxt+exTxt+opsTxt+bluffTxt+'<p class="mut">Alle gegnerischen Figuren sind jetzt aufgedeckt.</p><p class="mut" id="oMsg"></p>',btn);showAdvPanel();
   setStatus(win?'Gewonnen!':draw?'Remis':'Verloren');
   if($('oNext'))$('oNext').onclick=()=>{level=Math.min(100,level+UNLOCKSTEP);renderLevel();startGame();};
   if($('oReplay'))$('oReplay').onclick=()=>startReplay(0);
@@ -1683,7 +1741,7 @@ setInterval(()=>{if(updV&&$('autoUpd').checked&&canAutoReload())doUpdate();},250
 // ================= SPEICHERN / LADEN (KI-Partien) =================
 const SAVE_V=1;
 function snapshot(){return{v:SAVE_V,t:Date.now(),level,st:JSON.parse(JSON.stringify(st)),
-  ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],hintW:[...(ai.hintW||[])],spyH:[...(ai.spyH||[])],hon:ai.hon||null,ex:ai.ex||null,tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat,plan:ai.plan||null,bluffTrust:ai.bluffTrust,bluffStats:ai.bluffStats},
+  ai:{level:ai.level,mem:[...ai.mem],hints:[...ai.hints],hintW:[...(ai.hintW||[])],spyH:[...(ai.spyH||[])],hon:ai.hon||null,ex:ai.ex||null,ops:ai.ops||null,tilt:ai.tilt,bluff:ai.bluff,chat:ai.chat,plan:ai.plan||null,bluffTrust:ai.bluffTrust,bluffStats:ai.bluffStats},
   log:[...$('log').children].map(d=>d.textContent).slice(0,80),lastMove};}
 const fmtT=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
 function saveLabel(x){return`Stufe ${x.level} · Zug ${x.st.moves} · ${fmtT(x.t)}`;}
@@ -1697,7 +1755,7 @@ function renderGameSaves(){const l=store.get('stratego.saves',[]).filter(validSn
 function restore(x){
   if(!validSnap(x))return false;
   if(kind!=='ai')setKind('ai');renderLevel();level=x.level;me='b';
-  st=x.st;me='b';advisorInit();ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.hintW=new Map(x.ai.hintW||[]);ai.spyH=new Map(x.ai.spyH||[]);if(x.ai.hon)ai.hon=x.ai.hon;if(x.ai.ex)ai.ex=x.ai.ex;ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;ai.plan=x.ai.plan||null;if(x.ai.bluffTrust!=null)ai.bluffTrust=x.ai.bluffTrust;if(x.ai.bluffStats)ai.bluffStats=x.ai.bluffStats;
+  st=x.st;me='b';advisorInit();ai=makeAI('r',x.ai.level);ai.mem=new Map(x.ai.mem||[]);ai.hints=new Map(x.ai.hints||[]);ai.hintW=new Map(x.ai.hintW||[]);ai.spyH=new Map(x.ai.spyH||[]);if(x.ai.hon)ai.hon=x.ai.hon;if(x.ai.ex)ai.ex=x.ai.ex;if(x.ai.ops)ai.ops=x.ai.ops;ai.tilt=x.ai.tilt||0;ai.bluff=x.ai.bluff||0;ai.chat=x.ai.chat||0.6;ai.plan=x.ai.plan||null;if(x.ai.bluffTrust!=null)ai.bluffTrust=x.ai.bluffTrust;if(x.ai.bluffStats)ai.bluffStats=x.ai.bluffStats;
   showGameUI(`Stufe ${level} – ${tierOf(level).name}`);$('gNet').classList.add('hidden');$('gSaveRow').classList.remove('hidden');$('resumeBox').classList.add('hidden');
   for(const t of[...(x.log||[])].reverse())addLog(String(t));lastMove=x.lastMove||null;
   render();renderInfo();bubble(x.ai.level<40?'Ach, da bist du ja wieder!':'Weiter geht’s.');
